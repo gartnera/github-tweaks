@@ -61,7 +61,7 @@ function headers(nonce: string, json: boolean): Record<string, string> {
   return out;
 }
 
-export function submitReviewRequest(pullPath: string, event: 'approve' | 'comment' | 'request changes', body: string, headSha: string, nonce: string): Request {
+export function submitReviewRequest(pullPath: string, event: ReviewEvent, body: string, headSha: string, nonce: string): Request {
   return {
     url: pullPath + '/page_data/submit_review',
     init: { method: 'PUT', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify({ body, event, headSha }) },
@@ -183,10 +183,19 @@ export async function fetchMergeBox(pullPath: string, method: MergeMethod): Prom
   }
 }
 
+export type ReviewEvent = 'approve' | 'comment' | 'request changes';
+
+const REVIEW_WHAT: { readonly [E in ReviewEvent]: string } = { approve: 'approve', comment: 'submit the review', 'request changes': 'request changes' };
+
 /** Null when it went through, else GitHub's reason. */
-export async function approve(pullPath: string, headSha: string): Promise<string | null> {
-  const answer = await send(submitReviewRequest(pullPath, 'approve', '', headSha, fetchNonce()));
-  return answer.ok ? null : errorText('approve', answer.status, answer.payload);
+export async function submitReview(pullPath: string, event: ReviewEvent, body: string, headSha: string): Promise<string | null> {
+  const answer = await send(submitReviewRequest(pullPath, event, body, headSha, fetchNonce()));
+  return answer.ok ? null : errorText(REVIEW_WHAT[event], answer.status, answer.payload);
+}
+
+/** Null when it went through, else GitHub's reason. */
+export function approve(pullPath: string, headSha: string): Promise<string | null> {
+  return submitReview(pullPath, 'approve', '', headSha);
 }
 
 /** Null when it merged, else GitHub's reason. */

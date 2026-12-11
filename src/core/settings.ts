@@ -2,11 +2,11 @@ import type { TestPatternGroupId } from './test-patterns';
 import { TEST_PATTERN_GROUP_IDS, isTestPatternGroupId } from './test-patterns';
 
 export interface Settings {
-  /** Tweak: move test files to the bottom of diffs, collapsed behind a toggle row. */
+  /** Tweak: test files in their own section at the bottom of diffs (behind a row that can hide them) and of the file tree. */
   readonly testSplit: boolean;
-  /** Tweak: one-click Approve button on pull requests. */
+  /** Tweak: the review group (✓ ✗ 💬) in place of GitHub's review button. */
   readonly approve: boolean;
-  /** Tweak: one-click Approve and merge button on pull requests. */
+  /** Tweak: 🚀 in the review group, approving and merging in one click while ⌘ (Ctrl) is held. */
   readonly approveMerge: boolean;
   /** Ask before Approve and merge sends anything. */
   readonly confirmMerge: boolean;

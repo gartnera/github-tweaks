@@ -28,7 +28,9 @@ export const test = base.extend<{ signedIn: boolean }, { prUi: PrUi | null; mana
   vmContext: [
     async ({ manager, prUi }, use, workerInfo) => {
       if (manager !== 'violentmonkey') return use(null);
-      const context = await launchWithViolentmonkey(workerInfo.project.name, prUi !== null && hasReviewerSession());
+      const { context, page } = await launchWithViolentmonkey(workerInfo.project.name, prUi !== null && hasReviewerSession());
+      // Every test opens its own tab.
+      await page.close();
       await use(context);
       await context.close();
     },

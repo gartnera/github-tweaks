@@ -7,43 +7,71 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BrowserContext, Worker } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { chromium } from '@playwright/test';
 import { REVIEWER_STATE, TEST_REPO, USERSCRIPT, VIOLENTMONKEY_DIR, WORK, ensureDir } from './env.ts';
 
-export async function launchWithViolentmonkey(profileName: string, signedIn: boolean, headed = false): Promise<BrowserContext> {
+export interface LaunchOptions {
+  /** A visible window: one window, its tabs reused, for `pnpm try`. */
+  readonly headed?: boolean;
+  /** A github.com page the script runs on (a diff page: the script marks it): warmed up in the tab that is kept. */
+  readonly warmUrl?: string;
+  /** Progress, with the time since launch. */
+  readonly log?: (message: string) => void;
+}
+
+export interface Launched {
+  readonly context: BrowserContext;
+  /** The one tab left open, on `warmUrl` with the script running. */
+  readonly page: Page;
+}
+
+export async function launchWithViolentmonkey(profileName: string, signedIn: boolean, options: LaunchOptions = {}): Promise<Launched> {
   if (!existsSync(join(VIOLENTMONKEY_DIR, 'manifest.json'))) throw new Error('Violentmonkey is not unpacked at ' + VIOLENTMONKEY_DIR + ': run pnpm e2e:install');
+  const started = Date.now();
+  const step = (message: string): void => options.log?.(message + ' (' + String(Date.now() - started) + ' ms)');
   const profile = join(ensureDir(join(WORK, 'profiles')), profileName);
   rmSync(profile, { recursive: true, force: true });
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
-    headless: !headed,
+    headless: options.headed !== true,
     viewport: { width: 1440, height: 1000 },
     args: ['--disable-extensions-except=' + VIOLENTMONKEY_DIR, '--load-extension=' + VIOLENTMONKEY_DIR],
   });
+  // The window's first tab does every step and is never closed: closing a window's last tab closes the window.
+  const page = context.pages()[0] ?? (await context.newPage());
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
   const id = new URL(worker.url()).host;
+  step('browser up');
 
-  const settings = await context.newPage();
-  await settings.goto('chrome://extensions/?id=' + id);
-  const allow = settings.locator('#allow-user-scripts');
+  await page.goto('chrome://extensions/?id=' + id);
+  const allow = page.locator('#allow-user-scripts');
   if ((await allow.evaluate((el) => (el as unknown as { checked?: boolean }).checked)) !== true) await allow.click();
-  await settings.close();
+  step('user scripts allowed');
 
-  await installFromServer(context);
-  await warmUp(context, worker);
+  await installFromServer(context, worker);
+  step('script installed');
   if (signedIn) {
     const state = JSON.parse(readFileSync(REVIEWER_STATE, 'utf8')) as { cookies: Parameters<BrowserContext['addCookies']>[0] };
     await context.addCookies(state.cookies);
   }
+  await warmUp(page, worker, options.warmUrl ?? 'https://github.com/' + TEST_REPO + '/pull/1/files');
+  step('script running');
   // Leave no install or settings tabs behind (Violentmonkey's confirm tab looks stuck once it has installed).
-  const blank = headed ? await context.newPage() : null;
-  for (const page of context.pages()) if (page !== blank) await page.close();
-  return context;
+  for (const other of context.pages()) if (other !== page) await other.close();
+  return { context, page };
 }
 
-/** Serves the built script on 127.0.0.1 and clicks Install on Violentmonkey's confirm page, as a person would. */
-async function installFromServer(context: BrowserContext): Promise<void> {
+/** Serves the built script on 127.0.0.1 and clicks Install on Violentmonkey's confirm page the moment it shows. */
+/** Whether Violentmonkey has a script saved (its MV3 build keeps them in chrome.storage.local under `scr:<id>`). */
+async function scriptSaved(worker: Worker): Promise<boolean> {
+  return worker.evaluate(async () => {
+    const api = (globalThis as unknown as { chrome: { storage: { local: { get(keys: null): Promise<Record<string, unknown>> } } } }).chrome;
+    return Object.keys(await api.storage.local.get(null)).some((key) => key.startsWith('scr:'));
+  });
+}
+
+async function installFromServer(context: BrowserContext, worker: Worker): Promise<void> {
   const server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
     response.end(readFileSync(USERSCRIPT));
@@ -51,15 +79,24 @@ async function installFromServer(context: BrowserContext): Promise<void> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     const port = (server.address() as AddressInfo).port;
-    const confirm = context.waitForEvent('page', { predicate: (page) => page.url().includes('/confirm/'), timeout: 20_000 }).catch(() => null);
+    const isConfirm = (candidate: Page): boolean => candidate.url().includes('/confirm/');
+    // A tab of its own: Violentmonkey turns it into its confirm tab and closes it after the install. Not awaited:
+    // Violentmonkey takes the navigation over, so it never finishes loading.
     const opener = await context.newPage();
-    await opener.goto('http://127.0.0.1:' + String(port) + '/github-tweaks.user.js').catch(() => undefined);
-    const page = (await confirm) ?? context.pages().find((candidate) => candidate.url().includes('/confirm/'));
-    if (page === undefined) throw new Error('Violentmonkey did not open its install page');
+    void opener.goto('http://127.0.0.1:' + String(port) + '/github-tweaks.user.js', { waitUntil: 'commit' }).catch(() => undefined);
+    // Polled: Playwright reports the new tab while it is still about:blank, before it has the confirm page's URL.
+    let found: Page | undefined;
+    for (let waited = 0; found === undefined && waited < 20_000; waited += 50) {
+      found = context.pages().find(isConfirm);
+      if (found === undefined) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (found === undefined) throw new Error('Violentmonkey did not open its install page');
     // Its buttons have no accessible role tree Playwright can see on the extension page: match the text.
-    await page.locator('button').filter({ hasText: /^\s*Install\s*$/ }).first().click();
-    // The confirm page closes itself once the script is saved; warmUp checks that it really runs.
-    await page.waitForEvent('close', { timeout: 5000 }).catch(() => undefined);
+    await found.locator('button').filter({ hasText: /^\s*Install\s*$/ }).first().click();
+    // The confirm page looks the same before and after: ask Violentmonkey's storage when the script is saved, then close
+    // the tab (it never closes itself in this build). warmUp checks that the script really runs.
+    for (let waited = 0; waited < 5000 && !(await scriptSaved(worker)); waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!found.isClosed()) await found.close();
   } finally {
     server.close();
   }
@@ -67,24 +104,19 @@ async function installFromServer(context: BrowserContext): Promise<void> {
 
 /**
  * Violentmonkey registers its scripts with chrome.userScripts lazily, on the first matching navigation, so the first
- * github.com page after an install runs without the script. Load pages until the script really runs on one.
+ * github.com page after an install runs without the script. Load the page until the script really runs on it.
  */
-async function warmUp(context: BrowserContext, worker: Worker): Promise<void> {
-  const page = await context.newPage();
-  try {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      await page.goto('https://github.com/' + TEST_REPO + '/pull/1/files');
-      const registered = await worker.evaluate(async () => {
-        const api = (globalThis as unknown as { chrome: { userScripts: { getScripts(): Promise<unknown[]> } } }).chrome;
-        return (await api.userScripts.getScripts()).length;
-      });
-      const ran = await page
-        .waitForFunction(() => document.documentElement.hasAttribute('data-ght-split'), undefined, { timeout: 5000 })
-        .then(() => true, () => false);
-      if (registered > 0 && ran) return;
-    }
-    throw new Error('the script never ran under Violentmonkey');
-  } finally {
-    await page.close();
+async function warmUp(page: Page, worker: Worker, url: string): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await page.goto(url);
+    const registered = await worker.evaluate(async () => {
+      const api = (globalThis as unknown as { chrome: { userScripts: { getScripts(): Promise<unknown[]> } } }).chrome;
+      return (await api.userScripts.getScripts()).length;
+    });
+    const ran = await page
+      .waitForFunction(() => document.documentElement.hasAttribute('data-ght-split'), undefined, { timeout: registered > 0 ? 5000 : 500 })
+      .then(() => true, () => false);
+    if (registered > 0 && ran) return;
   }
+  throw new Error('the script never ran under Violentmonkey');
 }

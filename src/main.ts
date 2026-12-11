@@ -4,7 +4,7 @@ import type { TestMatcher } from './core/matcher';
 import { createTestMatcher, repoAllowed } from './core/matcher';
 import type { Settings } from './core/settings';
 import { normalizeSettings } from './core/settings';
-import { onOpenSettings, syncActionBar } from './github/action-bar';
+import { onOpenSettings, syncReviewGroup } from './github/review-group';
 import { ATTR_UI } from './github/diff-view';
 import { isDiffPage, pullPathOf, repoOf } from './github/page';
 import { applyTestSplit, onTestSplitToggle } from './github/test-split';
@@ -30,7 +30,7 @@ function run(): void {
   const result = applyTestSplit(allowed && settings.testSplit && isDiffPage(path) ? matcherFor(repo) : null);
   if (result !== null) document.documentElement.setAttribute('data-ght-split', result.view + ':' + String(result.tests) + '/' + String(result.total));
   else document.documentElement.removeAttribute('data-ght-split');
-  syncActionBar(allowed ? settings : null, pullPathOf(path));
+  syncReviewGroup(allowed ? settings : null, pullPathOf(path));
 }
 
 function showSettings(): void {
@@ -56,11 +56,13 @@ function isOwn(node: Node, target: Node): boolean {
   return element !== null && element.closest('[' + ATTR_UI + ']') !== null;
 }
 
-// Our own row and bar changing must not re-run the pass, or it would loop.
+// Our own row and group changing must not re-run the pass, or it would loop.
 new MutationObserver((mutations) => {
   if (mutations.some((mutation) => [...mutation.addedNodes, ...mutation.removedNodes].some((node) => !isOwn(node, mutation.target)))) schedule();
 }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener('turbo:load', schedule);
+// The review group waits for the page to finish loading (React hydration), which may come with no DOM change.
+window.addEventListener('load', schedule);
 window.addEventListener('popstate', schedule);
 onOpenSettings(showSettings);
 onTestSplitToggle(run);

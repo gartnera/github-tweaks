@@ -3,9 +3,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestMatcher } from '../../src/core/matcher';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
-import { ATTR_CONTAINER, ATTR_EXPANDED, ATTR_TEST, applyTestSplit, onTestSplitToggle } from '../../src/github/test-split';
+import { ATTR_ACTIVE, removeReviewGroup, syncReviewGroup } from '../../src/github/review-group';
+import { ATTR_CONTAINER, ATTR_EXPANDED, ATTR_TEST, ATTR_TREE_TEST, TREE_SECTION_CLASS, applyTestSplit, onTestSplitToggle } from '../../src/github/test-split';
 import type { PageSignature } from '../../src/testing/signature';
 import { pageSignature } from '../../src/testing/signature';
+import { pullPathOf } from '../../src/github/page';
 import type { PageId, Variant } from '../fixtures/matrix';
 import { EXPECTED, MATRIX, isDiffPage } from '../fixtures/matrix';
 
@@ -20,6 +22,9 @@ interface Manifest {
 }
 
 const DIR = join(__dirname, '..', 'fixtures');
+
+/** The stylesheet's rule hiding GitHub's review control while the group is mounted, read from the stylesheet itself. */
+const HIDE_GITHUB_REVIEW = /\*\/\s*([^{}]*data-ght-review[^{}]*)\{\s*display: none !important;/.exec(readFileSync(join(__dirname, '..', '..', 'src', 'style.css'), 'utf8'))?.[1]?.trim() ?? '';
 const ENTRIES = (Object.entries(MATRIX) as Array<[Variant, readonly PageId[]]>).flatMap(([variant, pages]) => pages.map((page) => ({ variant, page })));
 const paths = (variant: Variant, page: PageId) => ({ html: join(DIR, variant, page + '.html'), json: join(DIR, variant, page + '.json') });
 
@@ -66,11 +71,64 @@ for (const { variant, page } of ENTRIES) {
     });
 
     if (variant !== 'signed-out') {
-      it('finds the viewer and the author for the action bar', () => {
+      it('finds the viewer and the author for the review group', () => {
         load(variant, page);
         const signature = pageSignature();
         expect(signature.viewer).not.toBeNull();
-        if (page === 'pull-conversation') expect(signature.author, 'Approve stays enabled on your own pull request without it').not.toBeNull();
+        if (page === 'pull-conversation') expect(signature.author, 'Approve stays offered on your own pull request without it').not.toBeNull();
+      });
+    }
+
+    if (page.startsWith('pull-')) {
+      it(variant === 'signed-out' ? 'shows no review group signed out' : 'puts the review group in place of GitHub review button, or by the line counts', async () => {
+        load(variant, page);
+        // The merge box read: no answer here.
+        vi.stubGlobal('fetch', () => Promise.resolve(new Response(null, { status: 404 })));
+        syncReviewGroup(DEFAULT_SETTINGS, pullPathOf(window.location.pathname));
+        const group = document.querySelector('.ght-review');
+        if (variant === 'signed-out') {
+          expect(group).toBeNull();
+          return;
+        }
+        expect(group).not.toBeNull();
+        const actions = [...(group?.querySelectorAll('[data-ght-action]') ?? [])].map((button) => button.getAttribute('data-ght-action'));
+        expect(actions).toEqual(['approve', 'request changes', 'comment', 'merge']);
+        // 🚀 is live only while ⌘ / Ctrl is held.
+        const rocket = group?.querySelector('[data-ght-action="merge"]');
+        expect(rocket?.getAttribute('aria-disabled')).toBe('true');
+        // Its tooltip, shown at once on hover, says how to use it.
+        rocket?.dispatchEvent(new PointerEvent('pointerenter'));
+        // (GitHub did not answer here, so it says why it is unavailable; the "Hold" wording is checked on its own below.)
+        expect(document.getElementById('ght-tip')?.textContent).toContain('Approve and merge');
+        rocket?.dispatchEvent(new PointerEvent('pointerleave'));
+        expect(document.getElementById('ght-tip')).toBeNull();
+        // GitHub's own control is hidden by the stylesheet's rule on <html>, never by touching it (React renders it again at will).
+        expect(document.documentElement.hasAttribute(ATTR_ACTIVE)).toBe(true);
+        expect(HIDE_GITHUB_REVIEW, 'the hiding rule in src/style.css').not.toBe('');
+        const hidden = document.querySelector(HIDE_GITHUB_REVIEW);
+        // The classic Conversation tab has no review button of GitHub's to hide.
+        if (variant === 'classic' && page === 'pull-conversation') expect(hidden).toBeNull();
+        else expect(hidden, 'the stylesheet rule no longer matches GitHub review control').not.toBeNull();
+        // Left of Merge status wherever GitHub shows it, else where GitHub's control is.
+        const status = document.querySelector('[data-telemetry-action="pull_requests.merge.view_status"]');
+        expect((status ?? hidden)?.previousElementSibling).toBe(group);
+
+        // Put back at once when GitHub's render drops it (observer callbacks run before paint).
+        group?.remove();
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect((status ?? hidden)?.previousElementSibling).toBe(group);
+
+        // Idempotent.
+        const before = document.documentElement.innerHTML;
+        syncReviewGroup(DEFAULT_SETTINGS, pullPathOf(window.location.pathname));
+        expect(document.documentElement.innerHTML).toBe(before);
+
+        syncReviewGroup({ ...DEFAULT_SETTINGS, approve: false }, pullPathOf(window.location.pathname));
+        expect(document.querySelectorAll('.ght-review').length).toBe(0);
+        expect(document.documentElement.hasAttribute(ATTR_ACTIVE)).toBe(false);
+        removeReviewGroup();
+        vi.unstubAllGlobals();
       });
     }
 
@@ -81,16 +139,16 @@ for (const { variant, page } of ENTRIES) {
       expect(pageSignature().diff?.paths).toEqual(manifest.files.map((file) => file.path).sort());
     });
 
-    it('marks exactly the test files and toggles them', () => {
+    it('marks exactly the test files, shows them by default and toggles them', () => {
       const manifest = load(variant, page);
       onTestSplitToggle(() => applyTestSplit(matcher));
       const expected = manifest.files.filter((file) => file.test).length;
       expect(applyTestSplit(matcher)?.tests).toBe(expected);
       const container = document.querySelector('[' + ATTR_CONTAINER + ']');
-      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(false);
+      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(true);
       expect(document.querySelectorAll('[' + ATTR_TEST + ']').length).toBe(expected);
       const row = container?.querySelector(':scope > .ght-tests-row');
-      expect(row?.textContent).toContain(String(expected) + ' test files hidden');
+      expect(row?.textContent).toContain(String(expected) + ' test files · ');
 
       // Idempotent: the observer reruns it on every DOM change.
       const before = document.documentElement.innerHTML;
@@ -108,18 +166,58 @@ for (const { variant, page } of ENTRIES) {
       toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       document.removeEventListener('mousedown', count);
       document.removeEventListener('click', count);
-      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(true);
+      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(false);
+      expect(row?.textContent).toContain(String(expected) + ' test files hidden');
       // GitHub's root never hears a press on our row (it would redraw the diff list mid-click).
       expect(leaked).toBe(0);
       toggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(false);
+      expect(container?.hasAttribute(ATTR_EXPANDED)).toBe(true);
+    });
+
+    it('lists the test files in a section of their own under the file tree', () => {
+      const manifest = load(variant, page);
+      applyTestSplit(matcher);
+      const signature = pageSignature();
+      if (signature.diff === null || signature.diff.tree.length === 0) return;
+      const tests = manifest.files.filter((file) => file.test).map((file) => file.path);
+      const section = document.querySelector('.' + TREE_SECTION_CLASS);
+      expect(section).not.toBeNull();
+      const listed = [...(section?.querySelectorAll('[data-path]') ?? [])].map((item) => item.getAttribute('data-path'));
+      expect(listed.sort()).toEqual([...tests].sort());
+      // A tree made of GitHub's own rows: directories with the files under them, nothing hidden, no duplicate ids.
+      expect(section?.querySelectorAll('li[data-ght-dir]').length).toBeGreaterThan(0);
+      for (const item of section?.querySelectorAll('li[data-path]') ?? []) expect(item.className).toMatch(/PRIVATE_TreeView-item|ActionList-item/);
+      expect(section?.querySelectorAll('[id], [' + ATTR_TREE_TEST + ']').length).toBe(0);
+      const nested = section?.querySelector('li[data-ght-dir] li[data-path]');
+      expect(Number(nested?.getAttribute('aria-level'))).toBeGreaterThan(1);
+      // A directory folds.
+      const dir = section?.querySelector<HTMLElement>('li[data-ght-dir]');
+      const fold = dir?.querySelector<HTMLElement>(':scope > button, :scope > .PRIVATE_TreeView-item-container');
+      fold?.click();
+      expect(dir?.querySelector<HTMLElement>(':scope > ul[role="group"]')?.hidden).toBe(true);
+      fold?.click();
+      expect(dir?.querySelector<HTMLElement>(':scope > ul[role="group"]')?.hidden).toBe(false);
+      // GitHub's own items for them are hidden, and so is a directory holding only tests.
+      const hidden = [...document.querySelectorAll('[' + ATTR_TREE_TEST + ']')];
+      expect(hidden.length).toBeGreaterThanOrEqual(tests.length);
+      // A test file opens from the section even with the tests hidden: they are shown again first.
+      const row = document.querySelector<HTMLButtonElement>('.ght-tests-row button');
+      onTestSplitToggle(() => applyTestSplit(matcher));
+      row?.click();
+      expect(document.querySelector('[' + ATTR_CONTAINER + ']')?.hasAttribute(ATTR_EXPANDED)).toBe(false);
+      document.querySelector<HTMLButtonElement>('.' + TREE_SECTION_CLASS + ' [data-path]')?.click();
+      expect(document.querySelector('[' + ATTR_CONTAINER + ']')?.hasAttribute(ATTR_EXPANDED)).toBe(true);
+      // Idempotent.
+      const before = document.documentElement.innerHTML;
+      applyTestSplit(matcher);
+      expect(document.documentElement.innerHTML).toBe(before);
     });
 
     it('takes everything back when switched off', () => {
       load(variant, page);
       applyTestSplit(matcher);
       applyTestSplit(null);
-      expect(document.querySelectorAll('[data-ght-container], [data-ght-test], [data-ght-wrap], [data-ght-tree-test], .ght-tests-row').length).toBe(0);
+      expect(document.querySelectorAll('[data-ght-container], [data-ght-test], [data-ght-wrap], [data-ght-tree-test], .ght-tests-row, .' + TREE_SECTION_CLASS).length).toBe(0);
     });
   });
 }

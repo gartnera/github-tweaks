@@ -56,9 +56,9 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
   form.append(
     h('fieldset', {}, [
       h('legend', {}, ['Tweaks']),
-      checkbox('testSplit', 'Move test files to the bottom of diffs, hidden', current.testSplit),
-      checkbox('approve', 'Approve button on pull requests', current.approve),
-      checkbox('approveMerge', 'Approve and merge button on pull requests', current.approveMerge),
+      checkbox('testSplit', 'Test files in their own section, at the bottom of diffs and the file tree', current.testSplit),
+      checkbox('approve', 'Review buttons (✓ ✗ 💬) in place of GitHub review button', current.approve),
+      checkbox('approveMerge', '🚀 Approve and merge button, live while ⌘ / Ctrl is held', current.approveMerge),
       checkbox('confirmMerge', 'Ask before Approve and merge', current.confirmMerge),
     ]),
     h('fieldset', {}, [

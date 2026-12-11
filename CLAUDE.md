@@ -2,11 +2,11 @@
 
 A userscript (Tampermonkey / Violentmonkey) for github.com, cut down from [Geld](https://github.com/brandonmcconnell/geld) (AGPL-3.0-only, so this is too). Each tweak has its own switch in settings:
 
-- **Test split**: test files move to the bottom of a diff (PR Files changed, commit, compare), hidden behind a "N test files hidden · Show test files" row; dimmed in the file tree.
-- **Approve**: one click, no comment.
-- **Approve and merge**: approve, wait for GitHub to count it, merge with the repository's default method and GitHub's prefilled commit. One click: no confirmation unless switched on in settings (off by default).
+- **Test split**: test files move to their own section at the bottom of a diff (PR Files changed, commit, compare), under a "N test files · Hide test files" row; shown by default. In the file tree they are hidden and listed again in a "Test files" section of ours below it.
+- **Review group**: Geld-style icon group [✓ | ✗ | 💬 | 🚀] in place of GitHub's review button, left of GitHub's Merge status. Click opens a comment box with that verdict; ⌘/Ctrl-click on ✓ or ✗ sends at once. Each button has an instant tooltip of ours (`.ght-tip`) naming the key.
+- **Approve and merge** (🚀): live only while ⌘/Ctrl is held. Approve, wait for GitHub to count it, merge with the repository's default method and GitHub's prefilled commit. No confirmation unless switched on in settings (off by default).
 
-Matching is configurable like Geld's: built-in test pattern groups (`src/core/test-patterns.ts`, copied from Geld) can be switched off, extra gitignore-style patterns with `!rescue` and `[owner/repo]` scopes, repository rules (`acme`, `!acme/widgets`, last match wins), and a path tester. Settings: the userscript menu command, or the ⚙ in the PR action bar.
+Matching is configurable like Geld's: built-in test pattern groups (`src/core/test-patterns.ts`, copied from Geld) can be switched off, extra gitignore-style patterns with `!rescue` and `[owner/repo]` scopes, repository rules (`acme`, `!acme/widgets`, last match wins), and a path tester. Settings: the userscript menu command, or the ⚙ in the review box.
 
 ## Commands
 
@@ -20,7 +20,8 @@ Matching is configurable like Geld's: built-in test pattern groups (`src/core/te
 - `src/github/diff-view.ts`: reads changed files from GitHub's React diff view (`[role=region] h3 a[href^="#diff-"]`, `button[data-file-path]`) and the classic one (`#files .file[data-tagsearch-path]`). Class names are hashed: never select on them.
 - `src/github/test-split.ts`: never moves GitHub's DOM (React breaks). Container gets `data-ght-container` (flex column), test roots `data-ght-test` (`order: 20`, hidden unless `data-ght-expanded`), chunk wrappers `data-ght-wrap` (`display: contents`). Idempotent; `main.ts` reruns it from a debounced MutationObserver that ignores our own `[data-ght-ui]` nodes. React's virtualised mode is left alone.
 - `src/github/api.ts`: GitHub's internal same-origin `page_data` endpoints with the page session and `meta[name=fetch-nonce]`: `PUT …/page_data/submit_review`, `GET …/page_data/merge_box?merge_method=…`, `POST …/page_data/merge`. Undocumented, shapes from Geld (verified Oct 2026). Merge queue and stacked PRs are refused, never bypassed.
-- `src/github/action-bar.ts`: floating bar on PR pages (not anchored in GitHub's header, which both UIs redraw).
+- `src/github/review-group.ts`: the review group. Stands left of GitHub's Merge status (`[data-telemetry-action="pull_requests.merge.view_status"]`), else where GitHub's review control is (`[class*="ReviewMenuButton"]`, classic `.js-reviews-container` holding `.js-reviews-toggle`), else before the header's line counts. GitHub's control is hidden out of band, by a stylesheet rule keyed on `<html data-ght-review>` (never mark GitHub's element: React renders it again and the mark is lost, which flashed the button back). Its own MutationObserver re-places the group before paint when a render drops it. Mounts once `document.readyState === 'complete'` (React hydration); hides GitHub's control from the first pass meanwhile.
+- Tree section (`test-split.ts`): GitHub's test rows are hidden and copied (scrubbed of ids and behaviours) into a tree of ours below GitHub's, with directories and levels like GitHub's own; a copied file row clicks GitHub's own hidden row (showing the tests first if hidden), so GitHub's navigation does the scrolling.
 - `main.ts` sets `data-ght-split="<view>:<tests>/<total>"` on `<html>` after each pass; the e2e tests read it.
 - Console logs use the `[github-tweaks]` prefix.
 

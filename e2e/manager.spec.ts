@@ -13,9 +13,11 @@ test.beforeAll(async () => {
 
 test('settings saved in the dialog persist through GM storage and apply', async ({ page }) => {
   await page.goto('https://github.com' + pull.path);
-  await expect(page.locator('.ght-bar')).toBeVisible();
+  await expect(page.locator('.ght-review')).toBeVisible();
   const setTestSplit = async (on: boolean): Promise<void> => {
-    await page.locator('.ght-bar [data-ght-action="settings"]').click();
+    // The settings are a click away in the review box's footer (and in the manager's menu).
+    await page.locator('.ght-review [data-ght-action="comment"]').click();
+    await page.locator('.ght-panel').getByRole('button', { name: 'github-tweaks settings' }).click();
     const box = page.locator('dialog.ght-settings input[name="testSplit"]');
     await box.setChecked(on);
     await page.locator('dialog.ght-settings').getByRole('button', { name: 'Save' }).click();
@@ -28,7 +30,7 @@ test('settings saved in the dialog persist through GM storage and apply', async 
     expect(await splitSummary(page), 'test split still on after switching it off').toBeNull();
   } finally {
     await page.goto('https://github.com' + pull.path);
-    await expect(page.locator('.ght-bar')).toBeVisible();
+    await expect(page.locator('.ght-review')).toBeVisible();
     await setTestSplit(true);
   }
   await page.goto('https://github.com' + pull.path + '/files');

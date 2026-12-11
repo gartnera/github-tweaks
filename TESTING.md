@@ -46,7 +46,7 @@ The tests fail when:
 - the two diff readers (React and classic) aren't both exercised somewhere;
 - a snapshot holds anything session-like (tokens, nonces, scripts, hidden inputs, real email addresses).
 
-Each diff snapshot also checks: every file is read, test files are marked and hidden, Show/Hide works, clicks on our row don't leak to the page, and turning the split off leaves no trace.
+Each diff snapshot also checks: every file is read, test files are marked and shown by default, Hide/Show works, clicks on our row don't leak to the page, the file tree's test section lists exactly the test files (and opening one shows hidden tests again), and turning the split off leaves no trace. Each signed-in pull request snapshot checks where the review group lands (before GitHub's review control, or the header's line counts on the classic Conversation tab) and that 🚀 starts disabled.
 
 ## 2. Recapture snapshots: `pnpm e2e:capture`
 
@@ -67,9 +67,9 @@ Playwright against real github.com. Projects:
 
 Specs:
 
-- `split.spec.ts`: hide and show test files on `/files`, `/changes` and a commit; the tweak and repository rules switched off; extra patterns, rescues and switched-off groups.
-- `review.spec.ts`: Approve; Approve and merge in one click (no dialog); with the optional confirmation switched on, declining it sends nothing; each button follows its switch. Uses fresh fixture pull requests, really merges some, then closes them and deletes their branches.
-- `navigation.spec.ts`: Approve, and Approve and merge, on a pull request opened from the notifications page, as a reviewer would.
+- `split.spec.ts`: test files shown last by default, hidden and shown again on `/files` and `/changes`; the file tree's test section, opening a file from it with the tests hidden; a commit; the tweak and repository rules switched off; extra patterns, rescues and switched-off groups.
+- `review.spec.ts`: the review group replaces GitHub's button; ✓'s box approves with a comment; ⌘/Ctrl-click on ✓ approves at once; 🚀 does nothing on a plain click and approves and merges with ⌘/Ctrl held (no dialog); with the optional confirmation switched on, declining it sends nothing; the group and 🚀 follow their switches. Uses fresh fixture pull requests, really merges some, then closes them and deletes their branches.
+- `navigation.spec.ts`: ⌘/Ctrl-click Approve, and 🚀, on a pull request's Conversation tab reached from its Commits tab by a navigation inside GitHub's app (the test fails if it was a page load), so the script has to follow the page.
 - `snapshots.spec.ts`: drift check. Each live page must still have its snapshot's signature, otherwise recapture.
 - `manager.spec.ts` (Violentmonkey only): a setting saved in the script's dialog persists through the manager's real storage and applies.
 
@@ -81,7 +81,7 @@ Results, traces and screenshots go to `.e2e/{report,results}`. The signed-in pro
 
 ## 4. Try it by hand: `pnpm try`
 
-Builds the script, opens a fresh fixture pull request that requests the reviewer's review, and opens a **visible** Chromium with Violentmonkey and the script installed, signed in as the reviewer. It opens three tabs: notifications (filtered to the testing repository), the pull request, and its files. `--ui classic` or `--ui new` picks the PR UI (default `new`).
+Builds the script, opens a fresh fixture pull request that requests the reviewer's review, and opens a **visible** Chromium with Violentmonkey and the script installed, signed in as the reviewer. One window, two tabs: the pull request and its files; the setup (extension settings, install, first page load) runs in that window's first tab, which is never closed, so the window opens once. About 5 seconds from window to ready; the steps and their times are logged. `--ui classic` or `--ui new` picks the PR UI (default `new`).
 
 Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript dialog (the optional merge confirmation) can't be answered by hand: it is accepted automatically and logged. When you close the browser, the pull request is closed and its branch deleted. Log: `.e2e/try.log`.
 
@@ -89,11 +89,10 @@ Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript
 
 - **Feature previews are account settings.** The `reviewer-classic`, `reviewer-new` and `violentmonkey` projects switch the reviewer's GitHub feature previews ("New Pull Requests Overview", "New Files Changed Experience"), then read them back. The account stays in whichever UI ran last, and projects must run one after another (`workers: 1`). "New Files Changed Perf Experiment" is left as it is.
 - **Feature previews have to be saved.** Clicking a preview switch flips it before GitHub has saved it. `setPrUi` waits for the save and reads the previews back, and `EXPECTED` in the matrix makes a capture or drift check fail if a page reaches the wrong diff reader for its variant. With the previews on, `/files` and `/changes` use the React view; with them off and signed out, they use the classic one. Commit pages are React and compare pages classic in every variant.
-- **The notifications bug is not reproduced.** In every run, opening the pull request from notifications was a full page load (logged as `[e2e] … was a full navigation`), and Approve worked there. The tests record the navigation kind but don't require one.
 - **Only Chromium with Violentmonkey is covered.** Tampermonkey and Firefox are not tested. Violentmonkey is pinned; bumping it means changing the version in `package.json` (`e2e:install`) and `e2e/env.ts`.
 - **"Allow User Scripts" is switched on through `chrome://extensions`.** That depends on the Chromium settings page's markup, and a Chromium update can move it.
 - **Merges are real.** Approve-and-merge tests merge into the testing repository's `main`, so `fixtures/` there keeps growing. Fixture pull requests that aren't merged are closed and their branches deleted, unless a run is killed mid-test.
 - **Undocumented endpoints.** Approve and merge use GitHub's internal `page_data` endpoints (see `src/github/api.ts`). When GitHub changes them, `review.spec.ts` is the first thing to fail.
 - **Virtualised diffs are left alone.** Very large pull requests that GitHub renders virtualised are not split, and no snapshot covers them.
-- **Signed-out pages differ.** The signed-out variant gets no action bar and its own markup, which is why it is a variant of its own.
+- **Signed-out pages differ.** The signed-out variant gets no review group and its own markup, which is why it is a variant of its own.
 - **Long runs and sandboxes.** A full `pnpm e2e` takes several minutes. In a sandbox that cuts commands off, run it in the background and redirect the output to a log.

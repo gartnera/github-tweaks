@@ -23,7 +23,12 @@ export interface DiffView {
   /** React's virtualised mode for large pull requests: rows are absolutely placed, so flex order cannot move them. */
   readonly virtualized: boolean;
   readonly entries: readonly DiffEntry[];
+  /** The file tree's files (leaves), in tree order. */
   readonly tree: readonly TreeFile[];
+  /** The file tree's root list, when the page shows one. */
+  readonly treeRoot: HTMLElement | null;
+  /** The file tree's directory items. */
+  readonly treeDirs: readonly HTMLElement[];
 }
 
 /** On wrappers between an entry root and the container (render chunks); the stylesheet flattens them. */
@@ -125,15 +130,19 @@ function readReact(): DiffView | null {
   if (entries.length === 0) return null;
 
   const tree: TreeFile[] = [];
-  const treeRoot = document.querySelector('ul[role="tree"][aria-label="File Tree"], #diff_file_tree ul[role="tree"]');
+  const treeDirs: HTMLElement[] = [];
+  const treeRoot = document.querySelector<HTMLElement>('ul[role="tree"][aria-label="File Tree"], #diff_file_tree ul[role="tree"]');
   if (treeRoot !== null) {
     for (const item of treeRoot.querySelectorAll<HTMLElement>('li[role="treeitem"]')) {
-      if (item.querySelector(':scope > ul[role="group"]') !== null) continue;
+      if (item.querySelector(':scope > ul[role="group"]') !== null || item.hasAttribute('aria-expanded')) {
+        treeDirs.push(item);
+        continue;
+      }
       const path = cleanText(item.id);
       if (path !== '') tree.push({ path, element: item });
     }
   }
-  return { kind: 'react', container, virtualized, entries, tree };
+  return { kind: 'react', container, virtualized, entries, tree, treeRoot, treeDirs };
 }
 
 function readLegacy(): DiffView | null {
@@ -154,11 +163,13 @@ function readLegacy(): DiffView | null {
   }
   if (entries.length === 0) return null;
   const tree: TreeFile[] = [];
-  for (const item of document.querySelectorAll<HTMLElement>('file-tree ul[role="tree"] li[data-tree-entry-type="file"]')) {
+  const treeRoot = document.querySelector<HTMLElement>('file-tree ul[role="tree"]');
+  for (const item of treeRoot?.querySelectorAll<HTMLElement>('li[data-tree-entry-type="file"]') ?? []) {
     const path = cleanText(item.querySelector('[data-filterable-item-text]')?.textContent ?? item.querySelector('.ActionList-item-label')?.textContent);
     if (path !== '') tree.push({ path, element: item });
   }
-  return { kind: 'legacy', container, virtualized: false, entries, tree };
+  const treeDirs = [...(treeRoot?.querySelectorAll<HTMLElement>('li[data-tree-entry-type="directory"]') ?? [])];
+  return { kind: 'legacy', container, virtualized: false, entries, tree, treeRoot, treeDirs };
 }
 
 export function readDiffView(): DiffView | null {

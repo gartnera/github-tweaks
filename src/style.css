@@ -31,39 +31,197 @@
   font-size: 13px;
 }
 
-[data-ght-tree-test] {
-  opacity: 0.55;
+.ght-tests-row__glyph {
+  display: inline-flex;
 }
 
-/* Pull request action bar. */
-.ght-bar {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 100;
-  display: flex;
+/* Review group, in place of GitHub's review button. Hidden by a rule keyed on <html>, never by marking GitHub's element,
+   which React renders again at will. Keep the selectors in step with review-group.ts. */
+html[data-ght-review] [class*='ReviewMenuButton'],
+html[data-ght-review] .js-reviews-container:has(.js-reviews-toggle) {
+  display: none !important;
+}
+
+.ght-review {
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 32px);
-  padding: 8px;
-  border: 1px solid var(--borderColor-default, #d1d9e0);
-  border-radius: 12px;
-  background: var(--overlay-bgColor, var(--bgColor-default, #ffffff));
-  box-shadow: var(--shadow-floating-small, 0 1px 1px rgba(31, 35, 40, 0.06), 0 6px 12px rgba(31, 35, 40, 0.12));
-  font-size: 12px;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 
-.ght-bar__status {
-  max-width: 420px;
-  color: var(--fgColor-muted, #59636e);
+.ght-review__segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 8px;
+  padding-left: 8px;
 }
 
-.ght-bar__status[data-tone='error'] {
+.ght-review__glyph {
+  display: inline-flex;
+}
+
+.ght-review__glyph--instant,
+.ght-review__glyph--sending,
+.ght-review[data-held] [data-ght-action='approve'] .ght-review__glyph:first-child {
+  display: none;
+}
+
+.ght-review[data-held] [data-ght-action='approve'] .ght-review__glyph--instant {
+  display: inline-flex;
+}
+
+.ght-review [data-sending] .ght-review__glyph {
+  display: none !important;
+}
+
+.ght-review [data-sending] .ght-review__glyph--sending {
+  display: inline-flex !important;
+}
+
+/* On the glyphs themselves: Primer's `.btn .octicon` paints a button's icons muted. */
+.ght-review [data-ght-action='approve'] .octicon {
+  color: var(--fgColor-success, #1a7f37);
+}
+
+.ght-review [data-ght-action='approve'][data-current] {
+  background: var(--bgColor-success-muted, #dafbe1);
+}
+
+.ght-review [data-ght-action='request changes'] .octicon {
   color: var(--fgColor-danger, #d1242f);
 }
 
-.ght-bar__status:empty {
+.ght-review [data-ght-action='merge'] .octicon {
+  color: var(--fgColor-done, #8250df);
+}
+
+.ght-review .ght-review__segment[aria-disabled='true'] .octicon {
+  color: var(--fgColor-disabled, #818b98);
+}
+
+.ght-review .ght-review__segment[aria-disabled='true'] {
+  cursor: default;
+}
+
+.ght-spinner {
+  animation: ght-spin 1s linear infinite;
+}
+
+@keyframes ght-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ght-tip {
+  position: fixed;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--tooltip-bgColor, #25292e);
+  color: var(--tooltip-fgColor, #ffffff);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.ght-tip__line {
+  opacity: 0.8;
+}
+
+.ght-panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 16px));
+  padding: 12px;
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 12px;
+  background: var(--overlay-bgColor, var(--bgColor-default, #ffffff));
+  box-shadow: var(--shadow-floating-medium, 0 8px 24px rgba(37, 41, 46, 0.12));
+  color: var(--fgColor-default, #1f2328);
+  font-size: 14px;
+}
+
+.ght-panel__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ght-panel__body {
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+}
+
+.ght-panel__error {
+  margin: 0;
+  color: var(--fgColor-danger, #d1242f);
+  font-size: 12px;
+}
+
+.ght-panel__error[hidden] {
   display: none;
+}
+
+.ght-panel__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ght-panel__spacer {
+  flex: 1;
+}
+
+.ght-panel__glyph {
+  display: inline-flex;
+  color: var(--fgColor-muted, #59636e);
+}
+
+/* File tree: test files listed in a section of ours under GitHub's tree. */
+[data-ght-tree-test] {
+  display: none !important;
+}
+
+.ght-tree-tests {
+  margin: 12px 0 8px;
+  user-select: none;
+  padding-top: 8px;
+  border-top: 1px solid var(--borderColor-muted, #d1d9e0b3);
+}
+
+.ght-tree-tests__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  color: var(--fgColor-muted, #59636e);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ght-tree-tests__glyph {
+  display: inline-flex;
+  flex: none;
+  color: var(--fgColor-muted, #59636e);
+}
+
+/* The copies of GitHub's rows fold like GitHub's own. */
+.ght-tree-tests li[aria-expanded='false'] > .PRIVATE_TreeView-item-container .PRIVATE_TreeView-item-toggle svg {
+  transform: rotate(-90deg);
+}
+
+.ght-tree-tests ul[role='group'][hidden] {
+  display: none !important;
 }
 
 /* Settings dialog. */

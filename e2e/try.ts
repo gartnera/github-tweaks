@@ -1,15 +1,16 @@
 /**
  * Opens a visible Chromium for trying the script by hand: Violentmonkey with the freshly built script installed,
- * signed in as the reviewer, in the chosen PR UI, with a fresh fixture pull request that requests their review (so it
- * shows in notifications). Tabs: notifications, the pull request, its files. Close the browser to finish: the pull
+ * signed in as the reviewer, in the chosen PR UI, with a fresh fixture pull request that requests their review. One
+ * window, two tabs: the pull request and its files. Close the browser to finish: the pull
  * request is then closed and its branch deleted (unless it was merged, which deletes nothing but the branch).
  *
  *   pnpm try [--ui classic|new]
  */
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { chromium } from '@playwright/test';
-import { REVIEWER_STATE, TEST_REPO, WORK, ensureDir, hasReviewerSession, loadCredentials } from './env.ts';
+import { REVIEWER_STATE, WORK, ensureDir, hasReviewerSession, loadCredentials } from './env.ts';
 import { cleanUp, createFixturePull, pullState, requestReview } from './github.ts';
 import type { PrUi } from './previews.ts';
 import { setPrUi } from './previews.ts';
@@ -41,17 +42,21 @@ try {
     await hidden.close();
   }
   log('opening the browser');
-  // A profile per run, so a new session can start while an old window is still open.
-  const context = await launchWithViolentmonkey('try-' + String(Date.now()), true, true);
+  // One window: the setup runs in its first tab, which ends on the Files tab with the script running.
+  const { context, page: files } = await launchWithViolentmonkey('try-' + String(Date.now()), true, { headed: true, warmUrl: 'https://github.com' + pull.path + '/files', log });
   // Playwright dismisses dialogs nobody handles, so with "Ask before Approve and merge" switched on the answer would
   // always be Cancel. Accept them instead, and log that one was shown.
-  context.on('page', (page) => page.on('dialog', (dialog) => { log('dialog accepted: ' + dialog.message().split('\n')[0]); void dialog.accept(); }));
-  for (const page of context.pages()) page.on('dialog', (dialog) => { log('dialog accepted: ' + dialog.message().split('\n')[0]); void dialog.accept(); });
-  const [first] = context.pages();
-  const notifications = first ?? (await context.newPage());
-  await notifications.goto('https://github.com/notifications?query=' + encodeURIComponent('repo:' + TEST_REPO));
-  await (await context.newPage()).goto('https://github.com' + pull.path);
-  await (await context.newPage()).goto('https://github.com' + pull.path + '/files');
+  const accept = (page: Page): void => {
+    page.on('dialog', (dialog) => {
+      log('dialog accepted: ' + dialog.message().split('\n')[0]);
+      void dialog.accept();
+    });
+  };
+  context.on('page', accept);
+  accept(files);
+  const conversation = await context.newPage();
+  await conversation.goto('https://github.com' + pull.path);
+  await conversation.bringToFront();
   log('ready; close the browser window when done');
   await new Promise<void>((resolve) => context.on('close', () => resolve()));
 } finally {

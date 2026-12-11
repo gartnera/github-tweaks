@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { test } from '@playwright/test';
 import type { Settings } from '../src/core/settings.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
@@ -75,4 +75,14 @@ export async function waitForQuiet(page: Page, quietMs = 1000, maxMs = 15_000): 
 /** The userscript's summary of its last pass: `<view>:<tests>/<total>`, or null when it split nothing. */
 export async function splitSummary(page: Page): Promise<string | null> {
   return page.evaluate(() => document.documentElement.getAttribute('data-ght-split'));
+}
+
+/** A click with ⌘ (Ctrl off a Mac) held from before, as a person does: the 🚀 is enabled only while the key is down. */
+export async function instantClick(page: Page, target: Locator): Promise<void> {
+  await page.keyboard.down('ControlOrMeta');
+  try {
+    await target.click({ modifiers: ['ControlOrMeta'] });
+  } finally {
+    await page.keyboard.up('ControlOrMeta');
+  }
 }

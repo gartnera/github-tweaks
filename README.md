@@ -2,11 +2,11 @@
 
 A userscript for github.com, a small cut of [Geld](https://github.com/brandonmcconnell/geld):
 
-- **Test files out of the way**: in pull request, commit and compare diffs, test files move to the bottom, hidden behind one row you can open. The file tree dims them.
-- **Approve** a pull request in one click.
-- **Approve and merge** in one click: approves, waits for GitHub to count the approval, then merges with the repository's default method and GitHub's prefilled commit message. No confirmation, unless you switch one on in settings. Merge queues and stacked pull requests are left to GitHub's own merge box.
+- **Test files in their own section**: in pull request, commit and compare diffs, test files move to a section at the bottom, under a row that can hide them. The file tree lists them in a section of their own below the other files.
+- **Review buttons** in place of GitHub's review button, Geld style: one icon group [✓ | ✗ | 💬 | 🚀]. A click on ✓, ✗ or 💬 opens a small box for a comment with that verdict; ⌘-click (Ctrl-click off a Mac) on ✓ approves at once, on ✗ requests changes at once.
+- **Approve and merge** with 🚀, live only while ⌘ / Ctrl is held: approves, waits for GitHub to count the approval, then merges with the repository's default method and GitHub's prefilled commit message. No confirmation, unless you switch one on in settings. Merge queues and stacked pull requests are left to GitHub's own merge box.
 
-Every tweak can be switched off. Test matching works like Geld's: built-in pattern groups you can switch off, your own gitignore-style patterns (`!path` keeps a file visible, `[owner/repo]` scopes lines to repositories), repository rules for where the tweaks run, and a path tester. Open settings from your userscript manager's menu or the ⚙ in the pull request bar.
+Every tweak can be switched off. Test matching works like Geld's: built-in pattern groups you can switch off, your own gitignore-style patterns (`!path` keeps a file visible, `[owner/repo]` scopes lines to repositories), repository rules for where the tweaks run, and a path tester. Open settings from your userscript manager's menu or the ⚙ in the review box.
 
 ## Install
 

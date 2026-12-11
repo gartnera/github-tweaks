@@ -29,23 +29,61 @@ async function visibleTests(page: Page): Promise<{ visible: number; all: number 
   });
 }
 
+/** Whether every test entry is laid out after every other file. */
+async function testsLast(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const tops = (selector: string): number[] => [...document.querySelectorAll<HTMLElement>(selector)].filter((el) => el.getClientRects().length > 0).map((el) => el.getBoundingClientRect().top);
+    const others = tops('[data-ght-container] > :not([data-ght-test]):not(.ght-tests-row), [data-ght-container] [data-ght-wrap] > :not([data-ght-test])');
+    const tests = tops('[data-ght-test]');
+    return tests.length > 0 && Math.min(...tests) > Math.max(...others);
+  });
+}
+
 for (const tab of ['files', 'changes']) {
-  test('hides test files on /' + tab + ' and shows them on demand', async ({ page }) => {
+  test('puts test files in their own section on /' + tab + ', shown, and hides them on demand', async ({ page }) => {
     await installUserscript(page);
     await page.goto('https://github.com' + pull.path + '/' + tab);
     const split = await waitForSplit(page);
     expect(split.total).toBe(pull.files.length);
     expect(split.tests).toBe(testCount());
-    expect(await visibleTests(page)).toEqual({ visible: 0, all: testCount() });
+    expect(await visibleTests(page)).toEqual({ visible: testCount(), all: testCount() });
+    expect(await testsLast(page)).toBe(true);
 
     await waitForQuiet(page);
     const row = page.locator('.ght-tests-row');
-    await expect(row).toContainText(String(testCount()) + ' test files hidden');
-    // The row sits after every non-test file.
-    await row.getByRole('button', { name: 'Show test files' }).click();
-    expect(await visibleTests(page)).toEqual({ visible: testCount(), all: testCount() });
+    await expect(row).toContainText(String(testCount()) + ' test files · ');
     await row.getByRole('button', { name: 'Hide test files' }).click();
     expect(await visibleTests(page)).toEqual({ visible: 0, all: testCount() });
+    await row.getByRole('button', { name: 'Show test files' }).click();
+    expect(await visibleTests(page)).toEqual({ visible: testCount(), all: testCount() });
+  });
+
+  test('lists test files in their own file tree section on /' + tab + ', and opens them from there', async ({ page }) => {
+    await installUserscript(page);
+    await page.goto('https://github.com' + pull.path + '/' + tab);
+    await waitForSplit(page);
+    const section = page.locator('.ght-tree-tests');
+    // The tree may be folded away on a narrow window.
+    test.skip(!(await section.isVisible()), 'no file tree shown');
+    await expect(section.locator('[data-path]')).toHaveCount(testCount());
+    const tests = pull.files.filter((file) => file.test).map((file) => file.path);
+    await expect(page.locator('[data-ght-tree-test]').first()).toBeHidden();
+
+    // Hidden first: opening one from the tree shows the tests again and scrolls to it.
+    await waitForQuiet(page);
+    await page.locator('.ght-tests-row').getByRole('button', { name: 'Hide test files' }).click();
+    const last = tests.at(-1) ?? '';
+    await section.locator('[data-path="' + last + '"]').click();
+    expect((await visibleTests(page)).visible).toBe(testCount());
+    await expect
+      .poll(() =>
+        page.evaluate((path) => {
+          const entry = [...document.querySelectorAll<HTMLElement>('[data-ght-test]')].find((el) => (el.textContent ?? '').includes(path.split('/').pop() ?? path));
+          const box = entry?.getBoundingClientRect();
+          return box !== undefined && box.top < window.innerHeight && box.bottom > 0;
+        }, last),
+      )
+      .toBe(true);
   });
 }
 
@@ -82,10 +120,10 @@ test('honours extra patterns, rescues and switched-off groups', async ({ page })
   expect(split.tests).toBe(testCount() - 1);
 });
 
-test('shows no action bar when signed out', async ({ page, signedIn }) => {
+test('shows no review group when signed out', async ({ page, signedIn }) => {
   test.skip(signedIn, 'signed in');
   await installUserscript(page);
   await page.goto('https://github.com' + pull.path);
   await page.waitForTimeout(1500);
-  expect(await page.locator('.ght-bar').count()).toBe(0);
+  expect(await page.locator('.ght-review').count()).toBe(0);
 });
