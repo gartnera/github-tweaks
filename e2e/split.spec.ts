@@ -1,0 +1,91 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
+import type { FixturePull } from './github.ts';
+import { sharedFixturePull } from './github.ts';
+import { TEST_REPO } from './env.ts';
+import { installUserscript, splitSummary, waitForQuiet } from './userscript.ts';
+
+// Runs signed out (public project) and signed in, in each pull request UI (reviewer projects).
+let pull: FixturePull;
+test.beforeAll(async () => {
+  pull = await sharedFixturePull('split');
+});
+
+const testCount = (): number => pull.files.filter((file) => file.test).length;
+
+async function waitForSplit(page: Page): Promise<{ view: string; tests: number; total: number }> {
+  await expect.poll(() => splitSummary(page), { message: 'the userscript never split this page' }).toMatch(/^\w+:\d+\/\d+$/);
+  const [view, counts] = (await splitSummary(page))?.split(':') ?? [];
+  const [tests, total] = (counts ?? '').split('/').map(Number);
+  test.info().annotations.push({ type: 'view', description: String(view) });
+  return { view: String(view), tests: tests ?? -1, total: total ?? -1 };
+}
+
+/** Test-file entries the reader can see (laid out), and all of them. */
+async function visibleTests(page: Page): Promise<{ visible: number; all: number }> {
+  return page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('[data-ght-test]')];
+    return { all: all.length, visible: all.filter((el) => el.getClientRects().length > 0).length };
+  });
+}
+
+for (const tab of ['files', 'changes']) {
+  test('hides test files on /' + tab + ' and shows them on demand', async ({ page }) => {
+    await installUserscript(page);
+    await page.goto('https://github.com' + pull.path + '/' + tab);
+    const split = await waitForSplit(page);
+    expect(split.total).toBe(pull.files.length);
+    expect(split.tests).toBe(testCount());
+    expect(await visibleTests(page)).toEqual({ visible: 0, all: testCount() });
+
+    await waitForQuiet(page);
+    const row = page.locator('.ght-tests-row');
+    await expect(row).toContainText(String(testCount()) + ' test files hidden');
+    // The row sits after every non-test file.
+    await row.getByRole('button', { name: 'Show test files' }).click();
+    expect(await visibleTests(page)).toEqual({ visible: testCount(), all: testCount() });
+    await row.getByRole('button', { name: 'Hide test files' }).click();
+    expect(await visibleTests(page)).toEqual({ visible: 0, all: testCount() });
+  });
+}
+
+test('splits a commit page', async ({ page }) => {
+  await installUserscript(page);
+  await page.goto('https://github.com/' + TEST_REPO + '/commit/' + pull.headSha);
+  const split = await waitForSplit(page);
+  expect(split.tests).toBe(testCount());
+});
+
+test('does nothing when the tweak is off', async ({ page }) => {
+  await installUserscript(page, { testSplit: false });
+  await page.goto('https://github.com' + pull.path + '/files');
+  await page.locator('[role="region"] h3, .file-header').first().waitFor();
+  await page.waitForTimeout(1000);
+  expect(await splitSummary(page)).toBeNull();
+  expect(await page.locator('[data-ght-test]').count()).toBe(0);
+});
+
+test('does nothing in a repository the rules turn off', async ({ page }) => {
+  await installUserscript(page, { repoRules: TEST_REPO.split('/')[0] + '\n' });
+  await page.goto('https://github.com' + pull.path + '/files');
+  await page.locator('[role="region"] h3, .file-header').first().waitFor();
+  await page.waitForTimeout(1000);
+  expect(await splitSummary(page)).toBeNull();
+});
+
+test('honours extra patterns, rescues and switched-off groups', async ({ page }) => {
+  // +1 (format.ts by extra pattern), -1 (calc.test.ts rescued), -1 (vitest.config.ts, its tooling group off).
+  // The snapshot stays: calc.test.ts.snap also matches the unit group's *.test.*.
+  await installUserscript(page, { extraPatterns: '[' + TEST_REPO + ']\n**/src/format.ts\n!**/src/calc.test.ts\n', disabledGroups: ['tooling'] });
+  await page.goto('https://github.com' + pull.path + '/files');
+  const split = await waitForSplit(page);
+  expect(split.tests).toBe(testCount() - 1);
+});
+
+test('shows no action bar when signed out', async ({ page, signedIn }) => {
+  test.skip(signedIn, 'signed in');
+  await installUserscript(page);
+  await page.goto('https://github.com' + pull.path);
+  await page.waitForTimeout(1500);
+  expect(await page.locator('.ght-bar').count()).toBe(0);
+});

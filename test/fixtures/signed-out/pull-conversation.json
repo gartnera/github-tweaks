@@ -1,0 +1,54 @@
+{
+  "variant": "signed-out",
+  "page": "pull-conversation",
+  "url": "https://github.com/gartnera/github-tweaks-testing/pull/1",
+  "capturedAt": "2026-12-11T20:14:12.174Z",
+  "files": [
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/calc.ts",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/format.ts",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/README.md",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/api.spec.yaml",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/calc.test.ts",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/__snapshots__/calc.test.ts.snap",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/tests/test_calc.py",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/e2e/login.spec.ts",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/pkg/calc_test.go",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/vitest.config.ts",
+      "test": true
+    }
+  ],
+  "signature": {
+    "diff": null,
+    "pullPath": "/gartnera/github-tweaks-testing/pull/1",
+    "viewer": null,
+    "author": "gartnera"
+  }
+}

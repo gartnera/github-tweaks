@@ -1,0 +1,33 @@
+{
+  "name": "github-tweaks",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Small GitHub pull request tweaks: test files split from the diff, one-click approve, one-click approve and merge.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e:install": "env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers playwright install chromium && mkdir -p .e2e/extensions/violentmonkey-2.50.0 && cd .e2e/extensions && gh release download v2.50.0 -R violentmonkey/violentmonkey -p 'Violentmonkey-mv3-v2.50.0.zip' --clobber && unzip -q -o Violentmonkey-mv3-v2.50.0.zip -d violentmonkey-2.50.0",
+    "e2e:login": "env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers node e2e/login.ts",
+    "e2e": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers playwright test",
+    "e2e:public": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers playwright test --project public",
+    "e2e:capture": "env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers GHT_CAPTURE=1 playwright test capture",
+    "e2e:setup": "node e2e/setup.ts",
+    "e2e:watch": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers GHT_SLOWMO=${GHT_SLOWMO:-400} playwright test --headed",
+    "e2e:ui": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers playwright test --ui",
+    "try": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers node e2e/try.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "^26.6.12",
+    "happy-dom": "^21.0.4",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vite-plugin-monkey": "^8.1.1",
+    "vitest": "^5.1.2"
+  }
+}

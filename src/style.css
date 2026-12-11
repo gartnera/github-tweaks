@@ -1,0 +1,126 @@
+/* Test split: the container becomes a flex column so test entries can sort last without moving GitHub's DOM. */
+[data-ght-container] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ght-container] .js-diff-progressive-container,
+[data-ght-container] [data-ght-wrap] {
+  display: contents;
+}
+
+[data-ght-container] [data-ght-test] {
+  order: 20;
+}
+
+[data-ght-container]:not([data-ght-expanded]) [data-ght-test] {
+  display: none !important;
+}
+
+.ght-tests-row {
+  order: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 8px 0 16px;
+  padding: 12px 16px;
+  border: 1px dashed var(--borderColor-default, #d1d9e0);
+  border-radius: 6px;
+  color: var(--fgColor-muted, #59636e);
+  font-size: 13px;
+}
+
+[data-ght-tree-test] {
+  opacity: 0.55;
+}
+
+/* Pull request action bar. */
+.ght-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 12px;
+  background: var(--overlay-bgColor, var(--bgColor-default, #ffffff));
+  box-shadow: var(--shadow-floating-small, 0 1px 1px rgba(31, 35, 40, 0.06), 0 6px 12px rgba(31, 35, 40, 0.12));
+  font-size: 12px;
+}
+
+.ght-bar__status {
+  max-width: 420px;
+  color: var(--fgColor-muted, #59636e);
+}
+
+.ght-bar__status[data-tone='error'] {
+  color: var(--fgColor-danger, #d1242f);
+}
+
+.ght-bar__status:empty {
+  display: none;
+}
+
+/* Settings dialog. */
+.ght-settings {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 1px solid var(--borderColor-default, #d1d9e0);
+  border-radius: 12px;
+  background: var(--overlay-bgColor, var(--bgColor-default, #ffffff));
+  color: var(--fgColor-default, #1f2328);
+}
+
+.ght-settings::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.ght-settings form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.ght-settings fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ght-settings legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.ght-settings label {
+  font-weight: 400;
+}
+
+.ght-settings textarea {
+  width: 100%;
+  min-height: 80px;
+  font-family: var(--fontStack-monospace, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.ght-settings__hint {
+  margin: 0;
+  color: var(--fgColor-muted, #59636e);
+  font-size: 12px;
+}
+
+.ght-settings__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

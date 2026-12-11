@@ -1,0 +1,50 @@
+# github-tweaks
+
+A userscript (Tampermonkey / Violentmonkey) for github.com, cut down from [Geld](https://github.com/brandonmcconnell/geld) (AGPL-3.0-only, so this is too). Each tweak has its own switch in settings:
+
+- **Test split**: test files move to the bottom of a diff (PR Files changed, commit, compare), hidden behind a "N test files hidden · Show test files" row; dimmed in the file tree.
+- **Approve**: one click, no comment.
+- **Approve and merge**: approve, wait for GitHub to count it, merge with the repository's default method and GitHub's prefilled commit. Optional confirm (on by default).
+
+Matching is configurable like Geld's: built-in test pattern groups (`src/core/test-patterns.ts`, copied from Geld) can be switched off, extra gitignore-style patterns with `!rescue` and `[owner/repo]` scopes, repository rules (`acme`, `!acme/widgets`, last match wins), and a path tester. Settings: the userscript menu command, or the ⚙ in the PR action bar.
+
+## Commands
+
+- `pnpm dev`: `vite build --watch`. Install `dist/github-tweaks.user.js` in the userscript manager with local-file tracking. The plugin's dev server (`vite`) does **not** work on github.com: it injects a `<script src=127.0.0.1>`, which GitHub's CSP blocks.
+- `pnpm build`: typecheck and build. `pnpm typecheck`, `pnpm test` (vitest: unit tests and DOM tests on captured pages).
+- End-to-end (real github.com, `gartnera/github-tweaks-testing`): see Testing.
+
+## Layout
+
+- `src/core/`: no DOM. `glob.ts`, `repo-rules.ts`, `test-patterns.ts` are copied from Geld `packages/core` (keep them in step rather than diverging); `matcher.ts` is Geld's matcher reduced to one category; `settings.ts` is the stored shape and its normaliser.
+- `src/github/diff-view.ts`: reads changed files from GitHub's React diff view (`[role=region] h3 a[href^="#diff-"]`, `button[data-file-path]`) and the classic one (`#files .file[data-tagsearch-path]`). Class names are hashed: never select on them.
+- `src/github/test-split.ts`: never moves GitHub's DOM (React breaks). Container gets `data-ght-container` (flex column), test roots `data-ght-test` (`order: 20`, hidden unless `data-ght-expanded`), chunk wrappers `data-ght-wrap` (`display: contents`). Idempotent; `main.ts` reruns it from a debounced MutationObserver that ignores our own `[data-ght-ui]` nodes. React's virtualised mode is left alone.
+- `src/github/api.ts`: GitHub's internal same-origin `page_data` endpoints with the page session and `meta[name=fetch-nonce]`: `PUT …/page_data/submit_review`, `GET …/page_data/merge_box?merge_method=…`, `POST …/page_data/merge`. Undocumented, shapes from Geld (verified Oct 2026). Merge queue and stacked PRs are refused, never bypassed.
+- `src/github/action-bar.ts`: floating bar on PR pages (not anchored in GitHub's header, which both UIs redraw).
+- `main.ts` sets `data-ght-split="<view>:<tests>/<total>"` on `<html>` after each pass; the e2e tests read it.
+- Console logs use the `[github-tweaks]` prefix.
+
+## Testing
+
+See [TESTING.md](TESTING.md) for every flow and its caveats. In short, run the narrowest that covers a change first:
+
+1. `pnpm test`: unit tests and DOM tests on the snapshot matrix in `test/fixtures/<variant>/<page>` (`test/fixtures/matrix.ts`: variants `signed-out`/`classic`/`new`, the diff reader each page must reach, and the signature each must match). Runs in CI.
+2. `pnpm e2e:capture`: recaptures the matrix from the shared fixture PR (#1). Run it when GitHub's markup changes.
+3. `pnpm e2e`: Playwright on real github.com (`gartnera/github-tweaks-testing`). Projects `public` (signed out), `reviewer-classic`/`reviewer-new` (script injected with a GM_* shim, `e2e/userscript.ts`) and `violentmonkey` (new UI, script installed in a real Violentmonkey MV3, `e2e/violentmonkey.ts`). The signed-in projects really approve and merge fresh fixture PRs, then close them and delete their branches.
+4. `pnpm try [--ui classic|new]`: a visible browser with Violentmonkey, the script and a fresh fixture PR, for trying it by hand.
+
+Setup, once: `pnpm e2e:install` (Chromium and Violentmonkey into `.e2e`), `pnpm e2e:setup` (seeds `main`, grants the reviewer write access), `pnpm e2e:login` when the session expires (reads `.env`: `TEST_USER`, `TEST_PASSWORD`, optional `TEST_TOTP_SECRET`; never print them; `--headed` for a device-verification prompt).
+
+Accounts: fixture PRs are opened through the REST API as the repository owner (author); the browser signs in as `TEST_USER` (reviewer), since GitHub refuses an author's own approval. `reviewer-classic`, `reviewer-new` and `violentmonkey` flip the reviewer's GitHub feature previews, which are account-wide: run projects one at a time.
+
+For agents:
+
+- Keep browsers headless. Only `pnpm try` (or `--headed`) opens a window, and only when the user asks: it takes their focus.
+- Inside Claude's sandbox a nested `gh` cannot read its config, so pass tokens in: `GHT_AUTHOR_TOKEN=$(gh auth token --user gartnera) pnpm e2e`. Commands are cut off after about two minutes, so run `pnpm e2e` in the background with output redirected to `.e2e/runs/<name>.log`, and poll the log.
+- Reports, traces, screenshots: `.e2e/{report,results}`. Signed-in projects record no traces (they would hold session cookies).
+
+## Conventions
+
+- AGPL-3.0-only. Code taken from Geld says so in a header comment.
+- Bump `version` in `package.json` for a release (it becomes `@version`).
+- `.env` and `.e2e/` are git-ignored; never commit credentials, sessions or tokens.

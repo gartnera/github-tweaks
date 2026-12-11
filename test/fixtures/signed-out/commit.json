@@ -1,0 +1,81 @@
+{
+  "variant": "signed-out",
+  "page": "commit",
+  "url": "https://github.com/gartnera/github-tweaks-testing/commit/88c39969efbcfba71d53d5a53691c459367f6326",
+  "capturedAt": "2026-12-11T20:14:19.314Z",
+  "files": [
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/calc.ts",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/format.ts",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/README.md",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/api.spec.yaml",
+      "test": false
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/calc.test.ts",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/src/__snapshots__/calc.test.ts.snap",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/tests/test_calc.py",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/e2e/login.spec.ts",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/pkg/calc_test.go",
+      "test": true
+    },
+    {
+      "path": "fixtures/split-20261211194950-7r86/vitest.config.ts",
+      "test": true
+    }
+  ],
+  "signature": {
+    "diff": {
+      "kind": "react",
+      "virtualized": false,
+      "paths": [
+        "fixtures/split-20261211194950-7r86/README.md",
+        "fixtures/split-20261211194950-7r86/api.spec.yaml",
+        "fixtures/split-20261211194950-7r86/e2e/login.spec.ts",
+        "fixtures/split-20261211194950-7r86/pkg/calc_test.go",
+        "fixtures/split-20261211194950-7r86/src/__snapshots__/calc.test.ts.snap",
+        "fixtures/split-20261211194950-7r86/src/calc.test.ts",
+        "fixtures/split-20261211194950-7r86/src/calc.ts",
+        "fixtures/split-20261211194950-7r86/src/format.ts",
+        "fixtures/split-20261211194950-7r86/tests/test_calc.py",
+        "fixtures/split-20261211194950-7r86/vitest.config.ts"
+      ],
+      "tree": [
+        "fixtures/split-20261211194950-7r86/README.md",
+        "fixtures/split-20261211194950-7r86/api.spec.yaml",
+        "fixtures/split-20261211194950-7r86/e2e/login.spec.ts",
+        "fixtures/split-20261211194950-7r86/pkg/calc_test.go",
+        "fixtures/split-20261211194950-7r86/src/__snapshots__/calc.test.ts.snap",
+        "fixtures/split-20261211194950-7r86/src/calc.test.ts",
+        "fixtures/split-20261211194950-7r86/src/calc.ts",
+        "fixtures/split-20261211194950-7r86/src/format.ts",
+        "fixtures/split-20261211194950-7r86/tests/test_calc.py",
+        "fixtures/split-20261211194950-7r86/vitest.config.ts"
+      ]
+    },
+    "pullPath": null,
+    "viewer": null,
+    "author": null
+  }
+}

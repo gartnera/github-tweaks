@@ -1,0 +1,237 @@
+/**
+ * GitHub's own same-origin `page_data` endpoints, as its React pull request UI calls them, with the page's session and
+ * fetch nonce: no token needed. Request shapes come from Geld (apps/extension/src/github/quick-review.ts and
+ * merge-actions.ts, AGPL-3.0-only), which verified them against GitHub's bundle in Oct 2026. Undocumented: GitHub can
+ * change them at any time.
+ */
+
+export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE';
+
+export const METHOD_LABEL: { readonly [M in MergeMethod]: string } = { MERGE: 'Create a merge commit', SQUASH: 'Squash and merge', REBASE: 'Rebase and merge' };
+
+export interface Request {
+  readonly url: string;
+  readonly init: RequestInit;
+}
+
+export interface ReviewVerdict {
+  readonly login: string;
+  readonly state: 'APPROVED' | 'CHANGES_REQUESTED';
+}
+
+export interface MergeBox {
+  readonly open: boolean;
+  readonly draft: boolean;
+  /** GitHub would merge it now with the method asked for. */
+  readonly mergeable: boolean;
+  /** Direct merge methods the viewer may use, the repository's default first. */
+  readonly methods: readonly MergeMethod[];
+  readonly commitTitle: string;
+  readonly commitMessage: string;
+  readonly authorEmail: string | null;
+  /** In a GitHub stack: merges through `enqueue_stack`, which this script does not do. */
+  readonly stacked: boolean;
+  /** The repository merges through a merge queue the viewer may join: GitHub's box offers the queue instead of a merge. */
+  readonly canQueue: boolean;
+  readonly verdicts: readonly ReviewVerdict[];
+  /** Merge conditions GitHub reports as failed, by type (`REQUIRED_STATUS_CHECKS`, `PULL_REQUEST_REVIEWS`, ...). */
+  readonly failedConditions: readonly string[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function isMethod(value: unknown): value is MergeMethod {
+  return value === 'MERGE' || value === 'SQUASH' || value === 'REBASE';
+}
+
+export function fetchNonce(): string {
+  return document.querySelector<HTMLMetaElement>('meta[name="fetch-nonce"]')?.content ?? '';
+}
+
+function headers(nonce: string, json: boolean): Record<string, string> {
+  const out: Record<string, string> = { Accept: 'application/json', 'GitHub-Verified-Fetch': 'true', 'X-Requested-With': 'XMLHttpRequest' };
+  if (json) out['Content-Type'] = 'application/json';
+  if (nonce !== '') out['X-Fetch-Nonce'] = nonce;
+  return out;
+}
+
+export function submitReviewRequest(pullPath: string, event: 'approve' | 'comment' | 'request changes', body: string, headSha: string, nonce: string): Request {
+  return {
+    url: pullPath + '/page_data/submit_review',
+    init: { method: 'PUT', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify({ body, event, headSha }) },
+  };
+}
+
+export function mergeBoxUrl(pullPath: string, method: MergeMethod): string {
+  return pullPath + '/page_data/merge_box?merge_method=' + method + '&bypass_requirements=false';
+}
+
+export interface MergeSubmission {
+  readonly method: MergeMethod;
+  readonly commitTitle: string;
+  readonly commitMessage: string;
+  readonly authorEmail: string | null;
+}
+
+/** A direct merge, never past the rules: a rebase carries no commit of its own. */
+export function mergeRequest(pullPath: string, submission: MergeSubmission, nonce: string): Request {
+  const body: Record<string, string | boolean> = { bypassBranchProtections: false, mergeMethod: submission.method };
+  if (submission.method !== 'REBASE') {
+    body.commitTitle = submission.commitTitle;
+    body.commitMessage = submission.commitMessage;
+    if (submission.authorEmail !== null) body.authorEmail = submission.authorEmail;
+  }
+  return { url: pullPath + '/page_data/merge', init: { method: 'POST', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify(body) } };
+}
+
+/**
+ * Whether GitHub would merge it now, as its merge box decides: `MERGEABLE`, or `MERGEABLE_IF_STATUSES_PASS` with a
+ * `mergeStateStatus` of `CLEAN`, `HAS_HOOKS` or `UNSTABLE` (a non-required check pending or failing).
+ */
+export function mergeableNow(requirementsState: unknown, mergeStateStatus: unknown): boolean {
+  if (requirementsState === 'MERGEABLE') return true;
+  return requirementsState === 'MERGEABLE_IF_STATUSES_PASS' && (mergeStateStatus === 'CLEAN' || mergeStateStatus === 'HAS_HOOKS' || mergeStateStatus === 'UNSTABLE');
+}
+
+function methodsIn(listed: readonly unknown[]): readonly MergeMethod[] {
+  return listed
+    .filter((method): method is Record<string, unknown> => isRecord(method) && method.allowableStatus === 'ALLOWED' && isMethod(method.name))
+    .sort((a, b) => Number(b.isDefault === true) - Number(a.isDefault === true))
+    .map((method) => method.name)
+    .filter(isMethod);
+}
+
+export function parseMergeBox(payload: unknown): MergeBox | null {
+  if (!isRecord(payload) || !isRecord(payload.pullRequest)) return null;
+  const pull = payload.pullRequest;
+  const requirements = isRecord(payload.mergeRequirements) ? payload.mergeRequirements : {};
+  const actions = Array.isArray(pull.viewerMergeActions) ? pull.viewerMergeActions : [];
+  const direct = actions.find((action): action is Record<string, unknown> => isRecord(action) && action.name === 'DIRECT_MERGE');
+  const queue = actions.find((action): action is Record<string, unknown> => isRecord(action) && action.name === 'MERGE_QUEUE');
+  const methods = direct?.allowableStatus === 'ALLOWED' && Array.isArray(direct.mergeMethods) ? methodsIn(direct.mergeMethods) : [];
+  // GitHub's box sends the default email only while it offers emails to pick from; otherwise GitHub uses the viewer's own.
+  const offered = Array.isArray(requirements.possibleCommitAuthorEmails) && requirements.possibleCommitAuthorEmails.length > 0;
+  const email = offered ? stringOf(requirements.defaultCommitAuthorEmail) : '';
+  const conditions = Array.isArray(requirements.conditions) ? requirements.conditions.filter(isRecord) : [];
+  const verdicts: ReviewVerdict[] = [];
+  for (const review of Array.isArray(pull.latestOpinionatedReviews) ? pull.latestOpinionatedReviews : []) {
+    if (!isRecord(review) || !isRecord(review.author)) continue;
+    const login = stringOf(review.author.login);
+    if (login !== '' && (review.state === 'APPROVED' || review.state === 'CHANGES_REQUESTED')) verdicts.push({ login, state: review.state });
+  }
+  return {
+    open: pull.state === 'OPEN',
+    draft: pull.isDraft === true,
+    mergeable: mergeableNow(requirements.state, pull.mergeStateStatus),
+    methods,
+    commitTitle: stringOf(requirements.commitMessageHeadline),
+    commitMessage: stringOf(requirements.commitMessageBody),
+    authorEmail: email === '' ? null : email,
+    stacked: conditions.some((condition) => condition.type === 'STACK' && condition.isStacked === true),
+    canQueue: queue?.allowableStatus === 'ALLOWED' && pull.isInMergeQueue !== true,
+    verdicts,
+    failedConditions: conditions.filter((condition) => condition.result === 'FAILED').map((condition) => stringOf(condition.type)).filter((type) => type !== ''),
+  };
+}
+
+/** GitHub's reason a write failed, from `error`, `message`, `errors` or rule errors, else the status. */
+export function errorText(what: string, status: number, payload: unknown): string {
+  const words: string[] = [];
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string' && value.trim() !== '') words.push(value.trim());
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (isRecord(value)) {
+      collect(value.error);
+      collect(value.message);
+      collect(value.errors);
+      if (isRecord(value.metadata)) collect(value.metadata.ruleErrors);
+    }
+  };
+  collect(payload);
+  return words.length > 0 ? 'GitHub could not ' + what + ': ' + words.join(' ') : 'GitHub could not ' + what + ' (HTTP ' + String(status) + ').';
+}
+
+/** A merge answer that went through: `{ status: "merged" }` rather than `"failed"` or an error. */
+export function mergeWentThrough(payload: unknown): boolean {
+  return isRecord(payload) && payload.status !== 'failed' && payload.error === undefined;
+}
+
+async function send(request: Request): Promise<{ readonly ok: boolean; readonly status: number; readonly payload: unknown }> {
+  const response = await fetch(request.url, request.init);
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    // Empty or HTML answer: the status says enough.
+  }
+  return { ok: response.ok, status: response.status, payload };
+}
+
+export async function fetchMergeBox(pullPath: string, method: MergeMethod): Promise<MergeBox | null> {
+  try {
+    const response = await fetch(mergeBoxUrl(pullPath, method), { credentials: 'same-origin', cache: 'no-store', headers: headers(fetchNonce(), false) });
+    if (!response.ok) return null;
+    return parseMergeBox(await response.json());
+  } catch {
+    return null;
+  }
+}
+
+/** Null when it went through, else GitHub's reason. */
+export async function approve(pullPath: string, headSha: string): Promise<string | null> {
+  const answer = await send(submitReviewRequest(pullPath, 'approve', '', headSha, fetchNonce()));
+  return answer.ok ? null : errorText('approve', answer.status, answer.payload);
+}
+
+/** Null when it merged, else GitHub's reason. */
+export async function merge(pullPath: string, submission: MergeSubmission): Promise<string | null> {
+  const answer = await send(mergeRequest(pullPath, submission, fetchNonce()));
+  return answer.ok && mergeWentThrough(answer.payload) ? null : errorText('merge', answer.status, answer.payload);
+}
+
+const SHA = /^[0-9a-f]{40}$/i;
+
+/** The last commit GitHub's Commits tab lists, from the JSON its React app serves: the pull request's head right now. */
+export function headFromCommitsPayload(body: unknown): string | null {
+  const payload = isRecord(body) ? body.payload : null;
+  const route = isRecord(payload) ? payload.pullRequestsCommitsRoute : null;
+  const groups = isRecord(route) && Array.isArray(route.commitGroups) ? route.commitGroups : [];
+  const last: unknown = groups.at(-1);
+  const commits = isRecord(last) && Array.isArray(last.commits) ? last.commits : [];
+  const commit: unknown = commits.at(-1);
+  const oid = isRecord(commit) ? commit.oid : null;
+  return typeof oid === 'string' && SHA.test(oid) ? oid.toLowerCase() : null;
+}
+
+/** The head the page was rendered for, from markers both GitHub UIs embed. */
+export function embeddedHeadSha(): string | null {
+  for (const element of document.querySelectorAll('[data-url*="end_commit_oid="]')) {
+    const match = /[?&]end_commit_oid=([0-9a-f]{40})/i.exec(element.getAttribute('data-url') ?? '');
+    if (match?.[1] !== undefined) return match[1].toLowerCase();
+  }
+  for (const script of document.querySelectorAll('script[type="application/json"]')) {
+    const match = /"(?:headSha|headRefOid|headOid)"\s*:\s*"([0-9a-f]{40})"/i.exec(script.textContent ?? '');
+    if (match?.[1] !== undefined) return match[1].toLowerCase();
+  }
+  return null;
+}
+
+/** The head now: asked from GitHub so a push since the page loaded is not missed, else what the page embeds. */
+export async function headSha(pullPath: string): Promise<string | null> {
+  try {
+    const response = await fetch(pullPath + '/commits', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    if (response.ok) {
+      const sha = headFromCommitsPayload(await response.json());
+      if (sha !== null) return sha;
+    }
+  } catch {
+    // Fall back to the page.
+  }
+  return embeddedHeadSha();
+}

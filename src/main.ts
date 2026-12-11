@@ -1,0 +1,68 @@
+import './style.css';
+import { GM_getValue, GM_registerMenuCommand, GM_setValue } from '$';
+import type { TestMatcher } from './core/matcher';
+import { createTestMatcher, repoAllowed } from './core/matcher';
+import type { Settings } from './core/settings';
+import { normalizeSettings } from './core/settings';
+import { onOpenSettings, syncActionBar } from './github/action-bar';
+import { ATTR_UI } from './github/diff-view';
+import { isDiffPage, pullPathOf, repoOf } from './github/page';
+import { applyTestSplit, onTestSplitToggle } from './github/test-split';
+import { openSettings } from './ui/settings-dialog';
+
+const SETTINGS_KEY = 'settings';
+const DEBOUNCE_MS = 120;
+
+let settings: Settings = normalizeSettings(GM_getValue<unknown>(SETTINGS_KEY, null));
+let cachedMatcher: { readonly settings: Settings; readonly repo: string | null; readonly matcher: TestMatcher } | null = null;
+
+function matcherFor(repo: string | null): TestMatcher {
+  if (cachedMatcher === null || cachedMatcher.settings !== settings || cachedMatcher.repo !== repo) {
+    cachedMatcher = { settings, repo, matcher: createTestMatcher(settings, repo) };
+  }
+  return cachedMatcher.matcher;
+}
+
+function run(): void {
+  const path = window.location.pathname;
+  const repo = repoOf(path);
+  const allowed = repoAllowed(settings, repo);
+  const result = applyTestSplit(allowed && settings.testSplit && isDiffPage(path) ? matcherFor(repo) : null);
+  if (result !== null) document.documentElement.setAttribute('data-ght-split', result.view + ':' + String(result.tests) + '/' + String(result.total));
+  else document.documentElement.removeAttribute('data-ght-split');
+  syncActionBar(allowed ? settings : null, pullPathOf(path));
+}
+
+function showSettings(): void {
+  openSettings(settings, repoOf(window.location.pathname), (next) => {
+    settings = next;
+    GM_setValue(SETTINGS_KEY, next);
+    run();
+  });
+}
+
+let timer: number | null = null;
+function schedule(): void {
+  if (timer !== null) return;
+  timer = window.setTimeout(() => {
+    timer = null;
+    run();
+  }, DEBOUNCE_MS);
+}
+
+/** Inside an element this script added; a removed node is judged by itself, being detached. */
+function isOwn(node: Node, target: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement ?? (target instanceof Element ? target : null);
+  return element !== null && element.closest('[' + ATTR_UI + ']') !== null;
+}
+
+// Our own row and bar changing must not re-run the pass, or it would loop.
+new MutationObserver((mutations) => {
+  if (mutations.some((mutation) => [...mutation.addedNodes, ...mutation.removedNodes].some((node) => !isOwn(node, mutation.target)))) schedule();
+}).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener('turbo:load', schedule);
+window.addEventListener('popstate', schedule);
+onOpenSettings(showSettings);
+onTestSplitToggle(run);
+GM_registerMenuCommand('Settings', showSettings);
+run();
