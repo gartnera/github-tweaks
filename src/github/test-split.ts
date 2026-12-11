@@ -1,10 +1,14 @@
-import type { TestMatcher } from '../core/matcher';
-import { ICON_BEAKER, iconSpan } from '../ui/icons';
+import type { Category } from '../core/categories';
+import { formatCount, pluralize } from '../core/format';
+import type { FileMatcher } from '../core/matcher';
+import { capitalize, filesPhrase, setAsidePlural } from '../core/words';
+import { CATEGORY_ICONS, ICON_EYE_CLOSED, iconSpan } from '../ui/icons';
 import type { DiffView, TreeFile } from './diff-view';
 import { ATTR_UI, ATTR_WRAP, readDiffView } from './diff-view';
 
 /**
- * Test files go to their own section at the bottom of the diff, under one row that can hide them, and to their own
+ * Files of the switched-on categories (tests, and whatever else the reader turned on; "test" below stands for any of
+ * them) go to their own section at the bottom of the diff, under one row that can hide them, and to their own
  * section under the file tree. GitHub's DOM is never moved (React breaks otherwise): the diff container becomes a flex
  * column and test entries get a later `order`; in the tree the test files are hidden and listed again in a section of
  * ours, whose entries click GitHub's own (hidden) tree items. Idempotent; run on every DOM change. The ordering approach
@@ -71,6 +75,15 @@ function setText(element: Element, text: string): void {
   if (element.textContent !== text) element.textContent = text;
 }
 
+/** The icon for what is set aside: the one category's own, or a closed eye for several. */
+function iconFor(categories: readonly Category[]): string {
+  return categories.length === 1 && categories[0] !== undefined ? CATEGORY_ICONS[categories[0].icon] : ICON_EYE_CLOSED;
+}
+
+function setIcon(glyph: HTMLElement | null, markup: string): void {
+  if (glyph !== null && glyph.innerHTML !== markup) glyph.innerHTML = markup;
+}
+
 function rowFor(container: HTMLElement): { row: HTMLElement; label: HTMLElement; button: HTMLButtonElement } {
   let row = container.querySelector<HTMLElement>(':scope > .' + ROW_CLASS);
   if (row === null) {
@@ -86,7 +99,7 @@ function rowFor(container: HTMLElement): { row: HTMLElement; label: HTMLElement;
       hiddenOn = testsHidden() ? null : pageKey();
       rerun();
     });
-    row.append(iconSpan(ICON_BEAKER, 'ght-tests-row__glyph'), label, button);
+    row.append(iconSpan('', 'ght-tests-row__glyph'), label, button);
     isolate(row);
     container.append(row);
   }
@@ -284,14 +297,16 @@ function onTreeClick(event: MouseEvent): void {
 }
 
 /** The tree's own section for test files, after GitHub's tree. Rebuilt only when the list of test files changes. */
-function syncTreeSection(view: DiffView, treeRoot: HTMLElement, tests: readonly TreeFile[]): void {
+function syncTreeSection(view: DiffView, treeRoot: HTMLElement, tests: readonly TreeFile[], categories: readonly Category[]): void {
   let section = treeRoot.parentElement?.querySelector<HTMLElement>(':scope > .' + TREE_SECTION_CLASS) ?? null;
   for (const stray of document.querySelectorAll('.' + TREE_SECTION_CLASS)) if (stray !== section) stray.remove();
   if (tests.length === 0) {
     section?.remove();
     return;
   }
-  const key = tests.map((file) => file.path).join('\n');
+  const title = capitalize(setAsidePlural(categories));
+  const icon = iconFor(categories);
+  const key = title + '\n' + tests.map((file) => file.path).join('\n');
   if (section === null || section.getAttribute('data-paths') !== key) {
     const kit = treeKit(view);
     if (kit === null) {
@@ -308,9 +323,9 @@ function syncTreeSection(view: DiffView, treeRoot: HTMLElement, tests: readonly 
     const count = document.createElement('span');
     count.className = 'Counter';
     count.textContent = String(tests.length);
-    heading.append(iconSpan(ICON_BEAKER, 'ght-tree-tests__glyph'), 'Test files', count);
+    heading.append(iconSpan(icon, 'ght-tree-tests__glyph'), title, count);
     const list = scrub(treeRoot.cloneNode(false) as HTMLElement);
-    list.setAttribute('aria-label', 'Test files');
+    list.setAttribute('aria-label', title);
     try {
       renderTestTree(kit, testTree(tests), list, 1);
     } catch (error) {
@@ -343,10 +358,10 @@ function syncTreeSection(view: DiffView, treeRoot: HTMLElement, tests: readonly 
 }
 
 /** Test files out of GitHub's tree (and directories holding nothing else), into a section of ours below it. */
-function applyTree(view: DiffView, matcher: TestMatcher): void {
+function applyTree(view: DiffView, matcher: FileMatcher): void {
   const tests: TreeFile[] = [];
   for (const file of view.tree) {
-    const test = matcher.isTest(file.path);
+    const test = matcher.categorize(file.path) !== null;
     setFlag(file.element, ATTR_TREE_TEST, test);
     if (test) tests.push(file);
   }
@@ -358,17 +373,18 @@ function applyTree(view: DiffView, matcher: TestMatcher): void {
     for (const el of document.querySelectorAll('.' + TREE_SECTION_CLASS)) el.remove();
     return;
   }
-  syncTreeSection(view, view.treeRoot, tests);
+  syncTreeSection(view, view.treeRoot, tests, matcher.categories);
 }
 
 export interface SplitResult {
   readonly view: DiffView['kind'];
   readonly total: number;
+  /** Files set aside, of every category. */
   readonly tests: number;
 }
 
 /** Applies the split for `matcher`, or takes it all back when null. Returns what it did, for tests and logs. */
-export function applyTestSplit(matcher: TestMatcher | null): SplitResult | null {
+export function applyTestSplit(matcher: FileMatcher | null): SplitResult | null {
   const view = matcher === null ? null : readDiffView();
   // Virtualised rows are absolutely placed: ordering cannot move them, and hiding one leaves a hole. Left alone.
   if (matcher === null || view === null || view.virtualized) {
@@ -380,10 +396,12 @@ export function applyTestSplit(matcher: TestMatcher | null): SplitResult | null 
   let tests = 0;
   let additions = 0;
   let deletions = 0;
+  const perCategory = new Map<Category, number>();
   for (const entry of view.entries) {
-    const test = matcher.isTest(entry.path);
-    setFlag(entry.root, ATTR_TEST, test);
-    if (!test) continue;
+    const category = matcher.categorize(entry.path);
+    setFlag(entry.root, ATTR_TEST, category !== null);
+    if (category === null) continue;
+    perCategory.set(category, (perCategory.get(category) ?? 0) + 1);
     tests += 1;
     additions += entry.additions ?? 0;
     deletions += entry.deletions ?? 0;
@@ -400,9 +418,13 @@ export function applyTestSplit(matcher: TestMatcher | null): SplitResult | null 
   // With nothing but tests there is nothing else to review: show them.
   const show = !testsHidden() || tests === view.entries.length;
   setFlag(container, ATTR_EXPANDED, show);
-  const { label, button } = rowFor(container);
-  const noun = tests === 1 ? 'test file' : 'test files';
-  setText(label, String(tests) + ' ' + noun + (show ? '' : ' hidden') + ' · +' + String(additions) + ' −' + String(deletions));
-  setText(button, show ? 'Hide test files' : 'Show test files');
+  const { row, label, button } = rowFor(container);
+  const { categories } = matcher;
+  setIcon(row.querySelector('.ght-tests-row__glyph'), iconFor(categories));
+  // With several categories on, the row says how many of each: "9 files hidden · 6 tests · 2 generated · 1 doc".
+  const split = categories.length === 1 ? [] : categories.filter((category) => perCategory.has(category)).map((category) => pluralize(perCategory.get(category) ?? 0, category.shortNoun, category.shortNounPlural));
+  const hidden = show ? '' : ' hidden';
+  setText(label, [filesPhrase(categories, tests) + hidden, ...split, '+' + formatCount(additions) + ' −' + formatCount(deletions)].join(' · '));
+  setText(button, (show ? 'Hide ' : 'Show ') + setAsidePlural(categories));
   return { view: view.kind, total: view.entries.length, tests };
 }

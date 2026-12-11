@@ -2,7 +2,9 @@ import type { FileStats } from '../core/diff-summaries';
 import { diffSummariesUrl, parseDiffSummaries } from '../core/diff-summaries';
 import type { ChangeTotals } from '../core/format';
 import { COUNT_PATTERN, EMPTY_TOTALS, addTotals, formatCount, parseCount, parseLineStats, pluralize, rewriteCount, subtractTotals } from '../core/format';
-import type { TestMatcher } from '../core/matcher';
+import type { Category } from '../core/categories';
+import type { FileMatcher } from '../core/matcher';
+import { countLabel, setAsidePlural } from '../core/words';
 import { h, own } from '../ui/dom';
 import { ATTR_UI, readDiffView } from './diff-view';
 import { viewerLogin } from './page';
@@ -10,8 +12,9 @@ import { reviewCountsSlot } from './review-group';
 
 /**
  * The header's line and file counts (`+400 −120`, "Files changed 17", "18 files changed", the compare page's sentence)
- * leave the test files out, behind a gray "N tests" label (shown even at 0, so it is plain the numbers were checked)
- * whose hover gives Geld's breakdown: Essential, Tests, Total. On a pull request with the review group, the line counts
+ * leave the hidden files (tests, and the other categories switched on) out, behind a gray "N tests" label ("N hidden"
+ * with several categories; shown even at 0, so it is plain the numbers were checked) whose hover gives Geld's
+ * breakdown: Essential, a row per category, Total. On a pull request with the review group, the line counts
  * stand in the group after its buttons and GitHub's are hidden, as Geld stands them beside its review buttons;
  * elsewhere GitHub's own are rewritten in place. Ported from Geld's
  * apps/extension/src/github/header-stats.ts (AGPL-3.0-only), without its stand-ins, narrow-screen mirror and `.diff`
@@ -26,7 +29,7 @@ export const LABEL_CLASS = 'ght-tests-count';
 const ATTR_ORIGINAL = 'data-ght-original';
 const ATTR_WRITTEN = 'data-ght-written';
 const ATTR_ORIGINAL_TITLE = 'data-ght-original-title';
-/** On <html> after each pass that rewrote the counts: `<tests>:+<additions>-<deletions>`, what the header shows. Read by the e2e tests. */
+/** On <html> after each pass that rewrote the counts: `<hidden files>:+<additions>-<deletions>`, what the header shows. Read by the e2e tests. */
 export const ATTR_COUNTS = 'data-ght-counts';
 
 const SR_ONLY = 'span.sr-only, span[class*="VisuallyHidden"]';
@@ -251,7 +254,12 @@ function pullFiles(pullPath: string, totals: ChangeTotals): readonly FileStats[]
 interface Breakdown {
   readonly visible: ChangeTotals;
   readonly all: ChangeTotals;
+  /** Every hidden file, of every category. */
   readonly tests: ChangeTotals;
+  /** The hidden files by category, those with any, in matching order. */
+  readonly byCategory: ReadonlyArray<{ readonly title: string; readonly totals: ChangeTotals }>;
+  /** The switched-on categories, which word the label. */
+  readonly categories: readonly Category[];
 }
 
 const TIP_ID = 'ght-counts-tip';
@@ -278,7 +286,7 @@ function showTip(host: HTMLElement): void {
   const breakdown = breakdowns.get(host);
   if (breakdown === undefined || !host.isConnected) return;
   hideTip();
-  tip = own(h('div', { class: 'ght-ctip', role: 'tooltip', id: TIP_ID }, [tipRow('Essential', breakdown.visible), tipRow('Tests', breakdown.tests), h('div', { class: 'ght-ctip__rule', role: 'separator' }), tipRow('Total', breakdown.all)]));
+  tip = own(h('div', { class: 'ght-ctip', role: 'tooltip', id: TIP_ID }, [tipRow('Essential', breakdown.visible), ...breakdown.byCategory.map((row) => tipRow(row.title, row.totals)), h('div', { class: 'ght-ctip__rule', role: 'separator' }), tipRow('Total', breakdown.all)]));
   document.body.append(tip);
   tipHost = host;
   host.setAttribute('aria-describedby', TIP_ID);
@@ -301,6 +309,11 @@ function hideTip(): void {
   tipHost = null;
 }
 
+/** Categories hold their patterns: comparing breakdowns needs only the words they lead to (in `byCategory`). */
+function skipCategories(key: string, value: unknown): unknown {
+  return key === 'categories' ? undefined : value;
+}
+
 /** Hover and focus on `host` show the breakdown stored for it; null stores none (the label at "0 tests"). */
 function setBreakdown(host: HTMLElement, breakdown: Breakdown | null): void {
   if (!bound.has(host)) {
@@ -316,7 +329,7 @@ function setBreakdown(host: HTMLElement, breakdown: Breakdown | null): void {
     if (tipHost === host) hideTip();
     return;
   }
-  const changed = JSON.stringify(breakdowns.get(host)) !== JSON.stringify(breakdown);
+  const changed = JSON.stringify(breakdowns.get(host), skipCategories) !== JSON.stringify(breakdown, skipCategories);
   breakdowns.set(host, breakdown);
   if (host.getAttribute('tabindex') !== '0') host.setAttribute('tabindex', '0');
   if (changed && tipHost === host) showTip(host);
@@ -390,11 +403,11 @@ function renderChip(slot: HTMLElement, breakdown: Breakdown): void {
     del = h('span', { class: 'ght-counts__del' });
     slot.replaceChildren(label, ' ', add, ' ', del);
   }
-  setText(label, pluralize(breakdown.tests.files, 'test', 'tests'));
+  setText(label, countLabel(breakdown.categories, breakdown.tests.files));
   label.toggleAttribute('data-has-tests', breakdown.tests.files > 0);
   setText(add, '+' + formatCount(breakdown.visible.additions));
   setText(del, '\u2212' + formatCount(breakdown.visible.deletions));
-  const aria = 'Lines changed excluding test files: ' + formatCount(breakdown.visible.additions) + ' additions & ' + formatCount(breakdown.visible.deletions) + ' deletions';
+  const aria = 'Lines changed excluding ' + setAsidePlural(breakdown.categories) + ': ' + formatCount(breakdown.visible.additions) + ' additions & ' + formatCount(breakdown.visible.deletions) + ' deletions';
   if (slot.getAttribute('aria-label') !== aria) slot.setAttribute('aria-label', aria);
   setBreakdown(slot, breakdown);
 }
@@ -406,11 +419,10 @@ function clearChip(slot: HTMLElement | null): void {
   slot.removeAttribute('aria-label');
 }
 
-function applyGroup(group: HeaderGroup, all: ChangeTotals, tests: ChangeTotals): Breakdown {
-  const visible = subtractTotals(all, tests);
-  const breakdown: Breakdown = { visible, all, tests };
+function applyGroup(group: HeaderGroup, breakdown: Breakdown): Breakdown {
+  const { visible, all, tests } = breakdown;
   const label = labelFor(group);
-  const text = pluralize(tests.files, 'test', 'tests') + (group.sentence ? ', ' : '');
+  const text = countLabel(breakdown.categories, tests.files) + (group.sentence ? ', ' : '');
   if (label.textContent !== text) label.textContent = text;
   label.toggleAttribute('data-has-tests', tests.files > 0);
   setBreakdown(label, tests.files > 0 ? breakdown : null);
@@ -423,7 +435,7 @@ function applyGroup(group: HeaderGroup, all: ChangeTotals, tests: ChangeTotals):
   if (group.srOnly !== null) {
     setManagedText(
       group.srOnly,
-      'Lines changed excluding test files: ' + formatCount(visible.additions) + ' additions & ' + formatCount(visible.deletions) + ' deletions (' + formatCount(all.additions) + ' & ' + formatCount(all.deletions) + ' including test files)',
+      'Lines changed excluding ' + setAsidePlural(breakdown.categories) + ': ' + formatCount(visible.additions) + ' additions & ' + formatCount(visible.deletions) + ' deletions (' + formatCount(all.additions) + ' & ' + formatCount(all.deletions) + ' including them)',
     );
   }
   rewriteFileCounts(group, visible.files);
@@ -448,7 +460,7 @@ export interface CountsResult {
  * Rewrites the header counts for `matcher`, or puts them back when null. `pullPath` is the page's pull request, whose
  * files-tab JSON stands in for files the page does not show. Idempotent; returns what the first rewritten group shows.
  */
-export function applyHeaderCounts(matcher: TestMatcher | null, pullPath: string | null): CountsResult | null {
+export function applyHeaderCounts(matcher: FileMatcher | null, pullPath: string | null): CountsResult | null {
   if (matcher === null) {
     clearHeaderCounts();
     return null;
@@ -469,18 +481,30 @@ export function applyHeaderCounts(matcher: TestMatcher | null, pullPath: string 
       restoreGroup(group);
       continue;
     }
-    const tests = sum(files.filter((file) => matcher.isTest(file.path)));
+    const byCategory = new Map<Category, FileStats[]>();
+    for (const file of files) {
+      const category = matcher.categorize(file.path);
+      if (category !== null) byCategory.set(category, [...(byCategory.get(category) ?? []), file]);
+    }
+    const tests = sum([...byCategory.values()].flat());
     const total = { ...all, files: all.files >= 0 ? all.files : files.length };
+    const breakdown: Breakdown = {
+      visible: subtractTotals(total, tests),
+      all: total,
+      tests,
+      byCategory: matcher.categories.filter((category) => byCategory.has(category)).map((category) => ({ title: category.title, totals: sum(byCategory.get(category) ?? []) })),
+      categories: matcher.categories,
+    };
     let shown: Breakdown;
     if (group.pull && slot !== null && chip === null) {
       // Beside the review buttons, as in Geld; GitHub's own (hidden by the stylesheet) keep their numbers.
-      shown = { visible: subtractTotals(total, tests), all: total, tests };
+      shown = breakdown;
       chip = shown;
       restoreNumbers(group);
       if (tests.files > 0) rewriteFileCounts(group, shown.visible.files);
       else for (const element of group.fileCounts) restoreManagedText(element);
     } else {
-      shown = applyGroup(group, total, tests);
+      shown = applyGroup(group, breakdown);
     }
     result ??= { tests: tests.files, visible: shown.visible };
   }

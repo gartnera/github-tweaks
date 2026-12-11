@@ -386,6 +386,26 @@ html[data-ght-review] .js-reviews-container:has(.js-reviews-toggle) {
   font-size: 12px;
 }
 
+.ght-settings__category details {
+  margin: 2px 0 4px 20px;
+}
+
+.ght-settings__category summary {
+  color: var(--fgColor-muted, #59636e);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ght-settings__category details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ght-settings__category details textarea {
+  min-height: 48px;
+}
+
 .ght-settings__hint {
   margin: 0;
   color: var(--fgColor-muted, #59636e);

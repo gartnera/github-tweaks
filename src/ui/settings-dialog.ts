@@ -1,6 +1,7 @@
-import { createTestMatcher } from '../core/matcher';
+import type { Category, CategoryId } from '../core/categories';
+import { CATEGORIES, GROUP_KEYS, groupKey } from '../core/categories';
+import { createMatcher } from '../core/matcher';
 import type { Settings } from '../core/settings';
-import { TEST_PATTERN_GROUPS } from '../core/test-patterns';
 import { h, own } from './dom';
 
 function checkbox(name: string, label: string, checked: boolean, hint = ''): HTMLLabelElement {
@@ -13,12 +14,24 @@ function hint(text: string): HTMLParagraphElement {
   return h('p', { class: 'ght-settings__hint' }, [text]);
 }
 
+/** A category's switch, and under a fold its built-in groups and the reader's extra patterns for it. */
+function categoryBlock(category: Category, current: Settings): HTMLElement {
+  const extra = h('textarea', { name: 'extra:' + category.id, class: 'form-control', spellcheck: 'false', placeholder: 'Extra ' + category.nounPlural });
+  extra.value = current.extraPatterns[category.id] ?? '';
+  return h('div', { class: 'ght-settings__category' }, [
+    checkbox('cat:' + category.id, category.title, current.categories.includes(category.id), category.description),
+    h('details', {}, [
+      h('summary', {}, ['Patterns']),
+      ...category.groups.map((group) => checkbox('group:' + groupKey(category.id, group.id), group.label, !current.disabledGroups.includes(groupKey(category.id, group.id)), group.patterns.join('  '))),
+      extra,
+    ]),
+  ]);
+}
+
 /** Opens the settings as a modal dialog; `onSave` gets the new settings. */
 export function openSettings(current: Settings, repo: string | null, onSave: (next: Settings) => void): void {
   document.querySelector('dialog.ght-settings')?.remove();
 
-  const extra = h('textarea', { name: 'extraPatterns', class: 'form-control', spellcheck: 'false' });
-  extra.value = current.extraPatterns;
   const rules = h('textarea', { name: 'repoRules', class: 'form-control', spellcheck: 'false' });
   rules.value = current.repoRules;
   const testerInput = h('input', { type: 'text', class: 'form-control input-sm', placeholder: 'src/foo.test.ts', spellcheck: 'false' });
@@ -33,8 +46,13 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
       approve: flag('approve'),
       approveMerge: flag('approveMerge'),
       confirmMerge: flag('confirmMerge'),
-      disabledGroups: TEST_PATTERN_GROUPS.filter((group) => !flag('group:' + group.id)).map((group) => group.id),
-      extraPatterns: extra.value,
+      expandLargeDiffs: flag('expandLargeDiffs'),
+      hideWhitespace: flag('hideWhitespace'),
+      categories: CATEGORIES.filter((category) => flag('cat:' + category.id)).map((category) => category.id),
+      disabledGroups: GROUP_KEYS.filter((key) => !flag('group:' + key)),
+      extraPatterns: Object.fromEntries(
+        CATEGORIES.map((category): [CategoryId, string] => [category.id, form.querySelector<HTMLTextAreaElement>('textarea[name="extra:' + category.id + '"]')?.value ?? '']).filter(([, text]) => text.trim() !== ''),
+      ),
       repoRules: rules.value,
     };
   };
@@ -44,12 +62,13 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
       testerOut.textContent = '';
       return;
     }
-    const verdict = createTestMatcher(read(), repo).explain(path);
-    testerOut.textContent = verdict.test
-      ? 'Test file, matched by ' + verdict.pattern + ' (' + verdict.source + ')'
-      : verdict.rescuedBy !== null
-        ? 'Not a test file, rescued by ' + verdict.rescuedBy
-        : 'Not a test file';
+    const verdict = createMatcher(read(), repo).explain(path);
+    testerOut.textContent =
+      verdict.category !== null
+        ? 'Hidden as ' + verdict.category.title + ', matched by ' + verdict.pattern + ' (' + verdict.source + ')'
+        : verdict.rescuedBy !== null
+          ? 'Not hidden, rescued by ' + verdict.rescuedBy
+          : 'Not hidden';
   };
 
   const cancel = h('button', { type: 'button', class: 'btn' }, ['Cancel']);
@@ -57,20 +76,18 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
   form.append(
     h('fieldset', {}, [
       h('legend', {}, ['Tweaks']),
-      checkbox('testSplit', 'Test files in their own section, at the bottom of diffs and the file tree', current.testSplit),
-      checkbox('headerCounts', 'Header line and file counts leave out test files (hover "N tests" for the breakdown)', current.headerCounts),
+      checkbox('testSplit', 'Hidden files (tests, and the categories below) in their own section, at the bottom of diffs and the file tree', current.testSplit),
+      checkbox('headerCounts', 'Header line and file counts leave out hidden files (hover "N tests" for the breakdown)', current.headerCounts),
       checkbox('approve', 'Review buttons (✓ ✗ 💬) in place of GitHub review button', current.approve),
       checkbox('approveMerge', '🚀 Approve and merge button, live while ⌘ / Ctrl is held', current.approveMerge),
       checkbox('confirmMerge', 'Ask before Approve and merge', current.confirmMerge),
+      checkbox('expandLargeDiffs', 'Load large diffs GitHub collapses', current.expandLargeDiffs),
+      checkbox('hideWhitespace', 'Hide whitespace changes on diff pages (?w=1, unless turned off there)', current.hideWhitespace),
     ]),
     h('fieldset', {}, [
-      h('legend', {}, ['Built-in test patterns']),
-      ...TEST_PATTERN_GROUPS.map((group) => checkbox('group:' + group.id, group.label, !current.disabledGroups.includes(group.id), group.patterns.join('  '))),
-    ]),
-    h('fieldset', {}, [
-      h('legend', {}, ['Extra test patterns']),
-      hint('One per line, gitignore style. !pattern keeps a path visible. [owner/repo] or [owner] scopes the lines below it, [*] goes back to every repository. # starts a comment.'),
-      extra,
+      h('legend', {}, ['Hidden files']),
+      hint('A file goes to the first category that matches it. Extra patterns: one per line, gitignore style. !pattern keeps a path out of that category. [owner/repo] or [owner] scopes the lines below it, [*] goes back to every repository. # starts a comment.'),
+      ...CATEGORIES.map((category) => categoryBlock(category, current)),
     ]),
     h('fieldset', {}, [
       h('legend', {}, ['Repository rules']),
@@ -84,7 +101,7 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
 
   testerInput.addEventListener('input', test);
   form.addEventListener('change', test);
-  extra.addEventListener('input', test);
+  form.addEventListener('input', test);
   cancel.addEventListener('click', () => dialog.close());
   form.addEventListener('submit', (event) => {
     event.preventDefault();

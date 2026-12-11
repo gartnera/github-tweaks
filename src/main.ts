@@ -1,25 +1,29 @@
 import './style.css';
 import { GM_getValue, GM_registerMenuCommand, GM_setValue } from '$';
-import type { TestMatcher } from './core/matcher';
-import { createTestMatcher, repoAllowed } from './core/matcher';
+import type { FileMatcher } from './core/matcher';
+import { createMatcher, repoAllowed } from './core/matcher';
 import type { Settings } from './core/settings';
 import { normalizeSettings } from './core/settings';
 import { onOpenSettings, syncReviewGroup } from './github/review-group';
 import { ATTR_UI } from './github/diff-view';
 import { applyHeaderCounts, onHeaderCountsData } from './github/header-counts';
+import { expandLargeDiffs } from './github/large-diffs';
 import { isDiffPage, pullPathOf, repoOf } from './github/page';
 import { applyTestSplit, onTestSplitToggle } from './github/test-split';
+import { Whitespace, normalizeOptOuts } from './github/whitespace';
 import { openSettings } from './ui/settings-dialog';
 
 const SETTINGS_KEY = 'settings';
+const WHITESPACE_KEY = 'whitespaceOptOuts';
 const DEBOUNCE_MS = 120;
 
 let settings: Settings = normalizeSettings(GM_getValue<unknown>(SETTINGS_KEY, null));
-let cachedMatcher: { readonly settings: Settings; readonly repo: string | null; readonly matcher: TestMatcher } | null = null;
+let cachedMatcher: { readonly settings: Settings; readonly repo: string | null; readonly matcher: FileMatcher } | null = null;
+const whitespace = new Whitespace(normalizeOptOuts(GM_getValue<unknown>(WHITESPACE_KEY, null)), (next) => GM_setValue(WHITESPACE_KEY, next));
 
-function matcherFor(repo: string | null): TestMatcher {
+function matcherFor(repo: string | null): FileMatcher {
   if (cachedMatcher === null || cachedMatcher.settings !== settings || cachedMatcher.repo !== repo) {
-    cachedMatcher = { settings, repo, matcher: createTestMatcher(settings, repo) };
+    cachedMatcher = { settings, repo, matcher: createMatcher(settings, repo) };
   }
   return cachedMatcher.matcher;
 }
@@ -28,9 +32,15 @@ function run(): void {
   const path = window.location.pathname;
   const repo = repoOf(path);
   const allowed = repoAllowed(settings, repo);
+  if (allowed && settings.hideWhitespace) {
+    if (isDiffPage(path)) whitespace.ensure(new URL(window.location.href), pullPathOf(path) ?? path);
+    whitespace.rewriteFilesLinks();
+  }
   const result = applyTestSplit(allowed && settings.testSplit && isDiffPage(path) ? matcherFor(repo) : null);
   if (result !== null) document.documentElement.setAttribute('data-ght-split', result.view + ':' + String(result.tests) + '/' + String(result.total));
   else document.documentElement.removeAttribute('data-ght-split');
+  // After the split, which decides what is hidden: a set-aside file is loaded only once shown.
+  if (allowed && settings.expandLargeDiffs && isDiffPage(path)) expandLargeDiffs();
   const pullPath = pullPathOf(path);
   // The review group first: on a pull request the counts stand in it.
   syncReviewGroup(allowed ? settings : null, pullPath);

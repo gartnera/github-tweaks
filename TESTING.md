@@ -46,7 +46,7 @@ The tests fail when:
 - the two diff readers (React and classic) aren't both exercised somewhere;
 - a snapshot holds anything session-like (tokens, nonces, scripts, hidden inputs, real email addresses).
 
-Each diff snapshot also checks: every file is read, test files are marked and shown by default, Hide/Show works, clicks on our row don't leak to the page, the file tree's test section lists exactly the test files (and opening one shows hidden tests again), and turning the split off leaves no trace. Each signed-in pull request snapshot checks where the review group lands (before GitHub's review control, or the header's line counts on the classic Conversation tab) and that 🚀 starts disabled.
+Each diff snapshot also checks: every file is read, test files are marked and shown by default, Hide/Show works, clicks on our row don't leak to the page, the file tree's test section lists exactly the test files (and opening one shows hidden tests again), and turning the split off leaves no trace, and a second category (Docs, the fixture's README) joins the tests in the row, the tree section and the header label and hover. `test/dom/large-diffs.test.ts` and `whitespace.test.ts` cover those tweaks on made-up markup. Each signed-in pull request snapshot checks where the review group lands (before GitHub's review control, or the header's line counts on the classic Conversation tab) and that 🚀 starts disabled.
 
 ## 2. Recapture snapshots: `pnpm e2e:capture`
 

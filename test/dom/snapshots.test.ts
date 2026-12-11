@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTestMatcher } from '../../src/core/matcher';
+import { createMatcher } from '../../src/core/matcher';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 import { ATTR_COUNTS, LABEL_CLASS, applyHeaderCounts, clearHeaderCounts, onHeaderCountsData } from '../../src/github/header-counts';
 import { ATTR_ACTIVE, removeReviewGroup, syncReviewGroup } from '../../src/github/review-group';
@@ -64,7 +64,7 @@ describe('snapshot coverage', () => {
 
 for (const { variant, page } of ENTRIES) {
   describe.skipIf(!existsSync(paths(variant, page).json))(variant + '/' + page, () => {
-    const matcher = createTestMatcher(DEFAULT_SETTINGS, 'gartnera/github-tweaks-testing');
+    const matcher = createMatcher(DEFAULT_SETTINGS, 'gartnera/github-tweaks-testing');
 
     it('reads the page as it did when captured, with the diff reader this variant stands for', () => {
       const manifest = load(variant, page);
@@ -282,6 +282,37 @@ for (const { variant, page } of ENTRIES) {
       const before = document.documentElement.innerHTML;
       applyTestSplit(matcher);
       expect(document.documentElement.innerHTML).toBe(before);
+    });
+
+    it('sets aside a second category with the tests, worded as hidden files', () => {
+      const manifest = load(variant, page);
+      // The fixture's README.md is the one doc.
+      const both = createMatcher({ ...DEFAULT_SETTINGS, categories: ['tests', 'docs'] }, 'gartnera/github-tweaks-testing');
+      const tests = manifest.files.filter((file) => file.test).length;
+      expect(applyTestSplit(both)?.tests).toBe(tests + 1);
+      const row = document.querySelector('.ght-tests-row');
+      expect(row?.textContent).toContain(String(tests + 1) + ' files · ' + String(tests) + ' tests · 1 doc · +');
+      expect(row?.querySelector('button')?.textContent).toBe('Hide hidden files');
+      const section = document.querySelector('.' + TREE_SECTION_CLASS);
+      if (section !== null) {
+        expect(section.textContent).toContain('Hidden files');
+        expect([...section.querySelectorAll('[data-path]')].map((item) => item.getAttribute('data-path'))).toContain(manifest.files.find((file) => file.path.endsWith('README.md'))?.path);
+      }
+      // One category, not Tests: its own words.
+      const docs = createMatcher({ ...DEFAULT_SETTINGS, categories: ['docs'] }, 'gartnera/github-tweaks-testing');
+      expect(applyTestSplit(docs)?.tests).toBe(1);
+      expect(document.querySelector('.ght-tests-row')?.textContent).toContain('1 documentation file · ');
+      expect(document.querySelector('.ght-tests-row button')?.textContent).toBe('Hide documentation files');
+      applyTestSplit(null);
+
+      applyHeaderCounts(both, null);
+      const label = document.querySelector<HTMLElement>('.' + LABEL_CLASS);
+      expect(label?.textContent).toMatch(new RegExp('^' + String(tests + 1) + ' hidden'));
+      label?.dispatchEvent(new MouseEvent('mouseenter'));
+      expect([...(document.getElementById('ght-counts-tip')?.querySelectorAll('.ght-ctip__label') ?? [])].map((cell) => cell.textContent)).toEqual(['Essential', 'Tests', 'Docs', 'Total']);
+      label?.dispatchEvent(new MouseEvent('mouseleave'));
+      expect(document.documentElement.getAttribute(ATTR_COUNTS)).toBe(String(tests + 1) + ':+' + String(13 * (manifest.files.length - tests - 1)) + '-0');
+      clearHeaderCounts();
     });
 
     it('takes everything back when switched off', () => {

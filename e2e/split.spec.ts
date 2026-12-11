@@ -139,7 +139,7 @@ test('does nothing in a repository the rules turn off', async ({ page }) => {
 test('honours extra patterns, rescues and switched-off groups', async ({ page }) => {
   // +1 (format.ts by extra pattern), -1 (calc.test.ts rescued), -1 (vitest.config.ts, its tooling group off).
   // The snapshot stays: calc.test.ts.snap also matches the unit group's *.test.*.
-  await installUserscript(page, { extraPatterns: '[' + TEST_REPO + ']\n**/src/format.ts\n!**/src/calc.test.ts\n', disabledGroups: ['tooling'] });
+  await installUserscript(page, { extraPatterns: { tests: '[' + TEST_REPO + ']\n**/src/format.ts\n!**/src/calc.test.ts\n' }, disabledGroups: ['tests/tooling'] });
   await page.goto('https://github.com' + pull.path + '/files');
   const split = await waitForSplit(page);
   expect(split.tests).toBe(testCount() - 1);

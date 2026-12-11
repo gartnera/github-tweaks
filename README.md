@@ -2,12 +2,14 @@
 
 A userscript for github.com, a small cut of [Geld](https://github.com/brandonmcconnell/geld):
 
-- **Test files in their own section**: in pull request, commit and compare diffs, test files move to a section at the bottom, under a row that can hide them. The file tree lists them in a section of their own below the other files.
+- **Test files in their own section**: in pull request, commit and compare diffs, test files move to a section at the bottom, under a row that can hide them. The file tree lists them in a section of their own below the other files. Other categories can join them, off by default, as in Geld: Generated (lockfiles, `*.pb.go`, `*.min.js`, `dist/` …), Vendored, Agent config (`CLAUDE.md`, `.claude/`, `.cursor/` …), Docs, Tooling & CI, and Fixtures (stories, fixtures, translations). With several on, the row reads "9 files · 6 tests · 2 generated · 1 doc" and the label "9 hidden".
 - **Header counts without tests**: the `+N −M` and file counts in pull request, commit and compare headers leave out test files, with a gray "N tests" label. On a pull request they stand right after the review buttons, as in Geld ("6 tests +52 −0"). Hover for the breakdown: Essential, Tests, Total. On a pull request's conversation tab this needs you signed in with GitHub's new Files changed view (the numbers come from its files-tab data); otherwise that tab keeps GitHub's numbers.
 - **Review buttons** in place of GitHub's review button, Geld style: one icon group [✓ | ✗ | 💬 | 🚀]. A click on ✓, ✗ or 💬 opens a small box for a comment with that verdict; ⌘-click (Ctrl-click off a Mac) on ✓ approves at once, on ✗ requests changes at once.
+- **Large diffs loaded**: files GitHub collapses as too large to render are loaded ("Load diff" clicked) as the page shows them; files GitHub collapses as generated, and files set aside behind the row while it is closed, are left alone. On by default.
+- **Hide whitespace** (off by default): diff pages open with GitHub's "Hide whitespace" (`?w=1`). Turn it off in GitHub's diff settings on a page and that page is remembered and left alone.
 - **Approve and merge** with 🚀, live only while ⌘ / Ctrl is held: approves, waits for GitHub to count the approval, then merges with the repository's default method and GitHub's prefilled commit message. No confirmation, unless you switch one on in settings. Merge queues and stacked pull requests are left to GitHub's own merge box.
 
-Every tweak can be switched off. Test matching works like Geld's: built-in pattern groups you can switch off, your own gitignore-style patterns (`!path` keeps a file visible, `[owner/repo]` scopes lines to repositories), repository rules for where the tweaks run, and a path tester. Open settings from your userscript manager's menu or the ⚙ in the review box.
+Every tweak can be switched off. Matching works like Geld's: a file goes to the first category that claims it, each category has built-in pattern groups you can switch off and your own gitignore-style patterns (`!path` keeps a file out of that category, `[owner/repo]` scopes lines to repositories), repository rules for where the tweaks run, and a path tester. Open settings from your userscript manager's menu or the ⚙ in the review box.
 
 ## Install
 
