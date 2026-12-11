@@ -499,6 +499,21 @@ function place(state: Mounted): void {
   for (const segment of SEGMENTS) if (state.buttons[segment].classList.contains('btn-sm') !== small) state.buttons[segment].classList.toggle('btn-sm', small);
 }
 
+/**
+ * A place in the group, after its buttons, for the header's line counts (header-counts.ts), as Geld stands them beside its
+ * review buttons. Inside the group's root, so it moves with the group when the group is placed again. Null while the
+ * group is not on the page.
+ */
+export function reviewCountsSlot(): HTMLElement | null {
+  if (mounted === null || !mounted.root.isConnected) return null;
+  let slot = mounted.root.querySelector<HTMLElement>(':scope > .ght-counts');
+  if (slot === null) {
+    slot = h('span', { class: 'ght-counts' });
+    mounted.root.append(slot);
+  }
+  return slot;
+}
+
 export function removeReviewGroup(): void {
   if (document.documentElement.hasAttribute(ATTR_ACTIVE)) document.documentElement.removeAttribute(ATTR_ACTIVE);
   if (mounted === null) return;

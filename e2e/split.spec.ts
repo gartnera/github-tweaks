@@ -94,6 +94,31 @@ test('splits a commit page', async ({ page }) => {
   expect(split.tests).toBe(testCount());
 });
 
+/** What the header should show once the tests are left out: every fixture file is 13 added lines (contentFor in e2e/github.ts). */
+const expectedCounts = (): string => String(testCount()) + ':+' + String(13 * (pull.files.length - testCount())) + '-0';
+
+for (const tab of ['', '/files', '/changes']) {
+  test('leaves test files out of the header counts on ' + (tab === '' ? 'the conversation tab' : tab), async ({ page, signedIn, prUi }) => {
+    // The conversation tab has no diff: the files tab's JSON stands in for it, which GitHub gives signed in and only
+    // with the new Files changed view (with the classic one `/changes?_json=1` redirects to `/files` and answers 406).
+    test.skip(tab === '' && (!signedIn || prUi === 'classic'), 'no files-tab JSON here: GitHub numbers stay');
+    await installUserscript(page);
+    await page.goto('https://github.com' + pull.path + tab);
+    await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-ght-counts')), { message: 'the header counts were never rewritten' }).toBe(expectedCounts());
+    const label = page.locator('.ght-tests-count').first();
+    await expect(label).toHaveText(String(testCount()) + ' tests');
+    await label.hover();
+    await expect(page.locator('#ght-counts-tip')).toContainText('Essential');
+  });
+}
+
+test('leaves test files out of a commit header', async ({ page }) => {
+  await installUserscript(page);
+  await page.goto('https://github.com/' + TEST_REPO + '/commit/' + pull.headSha);
+  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute('data-ght-counts'))).toBe(expectedCounts());
+  await expect(page.locator('.ght-tests-count').first()).toHaveText(String(testCount()) + ' tests');
+});
+
 test('does nothing when the tweak is off', async ({ page }) => {
   await installUserscript(page, { testSplit: false });
   await page.goto('https://github.com' + pull.path + '/files');

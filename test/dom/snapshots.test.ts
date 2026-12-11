@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestMatcher } from '../../src/core/matcher';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
+import { ATTR_COUNTS, LABEL_CLASS, applyHeaderCounts, clearHeaderCounts, onHeaderCountsData } from '../../src/github/header-counts';
 import { ATTR_ACTIVE, removeReviewGroup, syncReviewGroup } from '../../src/github/review-group';
 import { ATTR_CONTAINER, ATTR_EXPANDED, ATTR_TEST, ATTR_TREE_TEST, TREE_SECTION_CLASS, applyTestSplit, onTestSplitToggle } from '../../src/github/test-split';
 import type { PageSignature } from '../../src/testing/signature';
@@ -25,6 +26,8 @@ const DIR = join(__dirname, '..', 'fixtures');
 
 /** The stylesheet's rule hiding GitHub's review control while the group is mounted, read from the stylesheet itself. */
 const HIDE_GITHUB_REVIEW = /\*\/\s*([^{}]*data-ght-review[^{}]*)\{\s*display: none !important;/.exec(readFileSync(join(__dirname, '..', '..', 'src', 'style.css'), 'utf8'))?.[1]?.trim() ?? '';
+/** The stylesheet's rule hiding GitHub's header counts while ours stand in the review group. */
+const HIDE_GITHUB_COUNTS = /\*\/\s*(html:has\(\.ght-review[^{}]*)\{\s*display: none !important;/.exec(readFileSync(join(__dirname, '..', '..', 'src', 'style.css'), 'utf8'))?.[1]?.trim() ?? '';
 const ENTRIES = (Object.entries(MATRIX) as Array<[Variant, readonly PageId[]]>).flatMap(([variant, pages]) => pages.map((page) => ({ variant, page })));
 const paths = (variant: Variant, page: PageId) => ({ html: join(DIR, variant, page + '.html'), json: join(DIR, variant, page + '.json') });
 
@@ -131,6 +134,74 @@ for (const { variant, page } of ENTRIES) {
         vi.unstubAllGlobals();
       });
     }
+
+    it('leaves test files out of the header counts, behind an "N tests" label with the breakdown on hover', async () => {
+      const manifest = load(variant, page);
+      // Every fixture file is 13 added lines (e2e/github.ts).
+      const tests = manifest.files.filter((file) => file.test).length;
+      const essential = 13 * (manifest.files.length - tests);
+      const expected = String(tests) + ':+' + String(essential) + '-0';
+      const asked: string[] = [];
+      const summaries = { payload: { route: { diffSummaries: manifest.files.map((file) => ({ path: file.path, changeType: 'ADDED', linesAdded: 13, linesDeleted: 0 })) } } };
+      vi.stubGlobal('fetch', (url: string) => {
+        if (!url.includes('_json=1')) return Promise.resolve(new Response(null, { status: 404 }));
+        asked.push(url);
+        return Promise.resolve(new Response(JSON.stringify(summaries), { status: 200 }));
+      });
+      const pullPath = pullPathOf(window.location.pathname);
+      // On a pull request with the review group, the counts stand in it, after its buttons.
+      const withGroup = variant !== 'signed-out' && page.startsWith('pull-');
+      if (withGroup) syncReviewGroup(DEFAULT_SETTINGS, pullPath);
+      const before = document.body.textContent;
+      let result = applyHeaderCounts(matcher, pullPath);
+      if (result === null && asked.length > 0) {
+        // The conversation tab has no diff: the files tab's JSON stands in for it, once it lands.
+        await new Promise<void>((resolve) => onHeaderCountsData(resolve));
+        result = applyHeaderCounts(matcher, pullPath);
+      }
+      vi.unstubAllGlobals();
+      if (variant === 'signed-out' && page === 'pull-conversation') {
+        // Signed out GitHub will not give the JSON: GitHub's numbers stay.
+        expect(asked).toEqual([]);
+        expect(result).toBeNull();
+        expect(document.body.textContent).toBe(before);
+        return;
+      }
+      if (isDiffPage(page)) expect(asked, 'a diff page holding every file needs no request').toEqual([]);
+      expect(document.documentElement.getAttribute(ATTR_COUNTS)).toBe(expected);
+      let host: HTMLElement | null;
+      if (withGroup) {
+        host = document.querySelector<HTMLElement>('.ght-review .ght-counts');
+        expect(host?.textContent).toBe(String(tests) + ' tests +' + String(essential) + ' \u22120');
+        // GitHub's own stay as they are, hidden by the stylesheet while ours stand.
+        expect(HIDE_GITHUB_COUNTS, 'the hiding rule in src/style.css').not.toBe('');
+        const hidden = [...document.querySelectorAll(HIDE_GITHUB_COUNTS)];
+        expect(hidden.length, 'the stylesheet rule no longer matches GitHub header counts').toBe(1);
+        expect(hidden[0]?.textContent).toContain('+130');
+      } else {
+        host = document.querySelector<HTMLElement>('.' + LABEL_CLASS);
+        expect(host?.textContent).toMatch(new RegExp('^' + String(tests) + ' tests'));
+        expect(host?.parentElement?.textContent).toContain(String(essential));
+        expect(host?.parentElement?.textContent).not.toMatch(/\+130|130 additions/);
+        expect(document.querySelector('.ght-counts:not(:empty)')).toBeNull();
+      }
+      host?.dispatchEvent(new MouseEvent('mouseenter'));
+      const tip = document.getElementById('ght-counts-tip');
+      expect([...(tip?.querySelectorAll('.ght-ctip__label') ?? [])].map((label) => label.textContent)).toEqual(['Essential', 'Tests', 'Total']);
+      expect(tip?.textContent).toContain('+130');
+      host?.dispatchEvent(new MouseEvent('mouseleave'));
+      expect(document.getElementById('ght-counts-tip')).toBeNull();
+      // Idempotent.
+      const html = document.documentElement.innerHTML;
+      applyHeaderCounts(matcher, pullPath);
+      expect(document.documentElement.innerHTML).toBe(html);
+      // Taken back, GitHub's text is as it was.
+      applyHeaderCounts(null, pullPath);
+      expect(document.body.textContent).toBe(before);
+      expect(document.querySelectorAll('.' + LABEL_CLASS + ', [data-ght-original], .ght-counts:not(:empty)').length).toBe(0);
+      clearHeaderCounts();
+      removeReviewGroup();
+    });
 
     if (!isDiffPage(page)) return;
 

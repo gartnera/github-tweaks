@@ -4,6 +4,8 @@ import { TEST_PATTERN_GROUP_IDS, isTestPatternGroupId } from './test-patterns';
 export interface Settings {
   /** Tweak: test files in their own section at the bottom of diffs (behind a row that can hide them) and of the file tree. */
   readonly testSplit: boolean;
+  /** Tweak: header line and file counts leave out test files, with an "N tests" label whose hover gives the breakdown. */
+  readonly headerCounts: boolean;
   /** Tweak: the review group (✓ ✗ 💬) in place of GitHub's review button. */
   readonly approve: boolean;
   /** Tweak: 🚀 in the review group, approving and merging in one click while ⌘ (Ctrl) is held. */
@@ -26,6 +28,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   testSplit: true,
+  headerCounts: true,
   approve: true,
   approveMerge: true,
   confirmMerge: false,
@@ -52,6 +55,7 @@ export function normalizeSettings(raw: unknown): Settings {
   const groups = Array.isArray(raw.disabledGroups) ? raw.disabledGroups.filter(isTestPatternGroupId) : [];
   return {
     testSplit: bool('testSplit', DEFAULT_SETTINGS.testSplit),
+    headerCounts: bool('headerCounts', DEFAULT_SETTINGS.headerCounts),
     approve: bool('approve', DEFAULT_SETTINGS.approve),
     approveMerge: bool('approveMerge', DEFAULT_SETTINGS.approveMerge),
     confirmMerge: bool('confirmMerge', DEFAULT_SETTINGS.confirmMerge),

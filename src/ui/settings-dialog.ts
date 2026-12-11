@@ -29,6 +29,7 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
     const flag = (name: string): boolean => form.querySelector<HTMLInputElement>('input[name="' + name + '"]')?.checked === true;
     return {
       testSplit: flag('testSplit'),
+      headerCounts: flag('headerCounts'),
       approve: flag('approve'),
       approveMerge: flag('approveMerge'),
       confirmMerge: flag('confirmMerge'),
@@ -57,6 +58,7 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
     h('fieldset', {}, [
       h('legend', {}, ['Tweaks']),
       checkbox('testSplit', 'Test files in their own section, at the bottom of diffs and the file tree', current.testSplit),
+      checkbox('headerCounts', 'Header line and file counts leave out test files (hover "N tests" for the breakdown)', current.headerCounts),
       checkbox('approve', 'Review buttons (✓ ✗ 💬) in place of GitHub review button', current.approve),
       checkbox('approveMerge', '🚀 Approve and merge button, live while ⌘ / Ctrl is held', current.approveMerge),
       checkbox('confirmMerge', 'Ask before Approve and merge', current.confirmMerge),

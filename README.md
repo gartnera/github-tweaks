@@ -3,6 +3,7 @@
 A userscript for github.com, a small cut of [Geld](https://github.com/brandonmcconnell/geld):
 
 - **Test files in their own section**: in pull request, commit and compare diffs, test files move to a section at the bottom, under a row that can hide them. The file tree lists them in a section of their own below the other files.
+- **Header counts without tests**: the `+N −M` and file counts in pull request, commit and compare headers leave out test files, with a gray "N tests" label. On a pull request they stand right after the review buttons, as in Geld ("6 tests +52 −0"). Hover for the breakdown: Essential, Tests, Total. On a pull request's conversation tab this needs you signed in with GitHub's new Files changed view (the numbers come from its files-tab data); otherwise that tab keeps GitHub's numbers.
 - **Review buttons** in place of GitHub's review button, Geld style: one icon group [✓ | ✗ | 💬 | 🚀]. A click on ✓, ✗ or 💬 opens a small box for a comment with that verdict; ⌘-click (Ctrl-click off a Mac) on ✓ approves at once, on ✗ requests changes at once.
 - **Approve and merge** with 🚀, live only while ⌘ / Ctrl is held: approves, waits for GitHub to count the approval, then merges with the repository's default method and GitHub's prefilled commit message. No confirmation, unless you switch one on in settings. Merge queues and stacked pull requests are left to GitHub's own merge box.
 

@@ -35,6 +35,121 @@
   display: inline-flex;
 }
 
+/* Header counts: the "N tests" label before the +N −M, and Geld's breakdown on hover (header-counts.ts). */
+.ght-tests-count {
+  color: var(--fgColor-muted, #59636e) !important;
+  white-space: nowrap;
+}
+
+.ght-tests-count[data-has-tests] {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+/* On a pull request the counts stand in the review group, after its buttons, as in Geld. */
+.ght-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ght-counts:empty {
+  display: none;
+}
+
+.ght-counts .ght-tests-count {
+  font-weight: 400;
+}
+
+.ght-counts__add,
+.ght-ctip__add {
+  color: var(--fgColor-success, #1a7f37);
+}
+
+.ght-counts__del,
+.ght-ctip__del {
+  color: var(--fgColor-danger, #d1242f);
+}
+
+/* GitHub's own counts in the pull request header while ours stand by the review buttons. Keyed on our chip having
+   content, never on a mark on GitHub's element (React renders it again at will). Keep in step with header-counts.ts. */
+html:has(.ght-review .ght-counts:not(:empty)) #diffstat,
+html:has(.ght-review .ght-counts:not(:empty)) [data-component='PageHeader'] [class*='diffStat'],
+html:has(.ght-review .ght-counts:not(:empty)) [data-component='PH_Navigation'] [class*='rightContentWrapper'] > :not([data-ght-ui]):has(> .sr-only) {
+  display: none !important;
+}
+
+/* Geld's breakdown: a Primer overlay (light on a light page, dark on a dark one) with a caret, read as a sum. */
+.ght-ctip {
+  --ght-ctip-bg: var(--overlay-bgColor, var(--bgColor-default, #ffffff));
+  --ght-ctip-border: var(--borderColor-default, #d1d9e0);
+  position: fixed;
+  z-index: 1001;
+  display: grid;
+  grid-template-columns: max-content max-content max-content max-content;
+  gap: 3px 12px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border: 1px solid var(--ght-ctip-border);
+  border-radius: 6px;
+  background: var(--ght-ctip-bg);
+  box-shadow: var(--shadow-floating-small, 0 6px 12px -3px rgba(37, 41, 46, 0.04), 0 6px 18px 0 rgba(37, 41, 46, 0.12));
+  color: var(--fgColor-default, #1f2328);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ght-ctip::before,
+.ght-ctip::after {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: var(--ght-arrow-x, 50%);
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-width: 0;
+  border-bottom-color: var(--ght-ctip-border);
+}
+
+.ght-ctip::after {
+  border-width: 6px;
+  border-top-width: 0;
+  border-bottom-color: var(--ght-ctip-bg);
+}
+
+.ght-ctip__row {
+  display: contents;
+}
+
+.ght-ctip__label {
+  font-weight: 500;
+}
+
+.ght-ctip__files,
+.ght-ctip__add,
+.ght-ctip__del {
+  font-weight: 600;
+  text-align: right;
+}
+
+.ght-ctip__files {
+  color: var(--fgColor-muted, #59636e);
+}
+
+.ght-ctip__rule {
+  grid-column: 1 / -1;
+  margin: 3px 0;
+  border-top: 1px solid var(--ght-ctip-border);
+}
+
 /* Review group, in place of GitHub's review button. Hidden by a rule keyed on <html>, never by marking GitHub's element,
    which React renders again at will. Keep the selectors in step with review-group.ts. */
 html[data-ght-review] [class*='ReviewMenuButton'],

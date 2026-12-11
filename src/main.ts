@@ -6,6 +6,7 @@ import type { Settings } from './core/settings';
 import { normalizeSettings } from './core/settings';
 import { onOpenSettings, syncReviewGroup } from './github/review-group';
 import { ATTR_UI } from './github/diff-view';
+import { applyHeaderCounts, onHeaderCountsData } from './github/header-counts';
 import { isDiffPage, pullPathOf, repoOf } from './github/page';
 import { applyTestSplit, onTestSplitToggle } from './github/test-split';
 import { openSettings } from './ui/settings-dialog';
@@ -30,7 +31,10 @@ function run(): void {
   const result = applyTestSplit(allowed && settings.testSplit && isDiffPage(path) ? matcherFor(repo) : null);
   if (result !== null) document.documentElement.setAttribute('data-ght-split', result.view + ':' + String(result.tests) + '/' + String(result.total));
   else document.documentElement.removeAttribute('data-ght-split');
-  syncReviewGroup(allowed ? settings : null, pullPathOf(path));
+  const pullPath = pullPathOf(path);
+  // The review group first: on a pull request the counts stand in it.
+  syncReviewGroup(allowed ? settings : null, pullPath);
+  applyHeaderCounts(allowed && settings.headerCounts && (pullPath !== null || isDiffPage(path)) ? matcherFor(repo) : null, pullPath);
 }
 
 function showSettings(): void {
@@ -66,5 +70,6 @@ window.addEventListener('load', schedule);
 window.addEventListener('popstate', schedule);
 onOpenSettings(showSettings);
 onTestSplitToggle(run);
+onHeaderCountsData(schedule);
 GM_registerMenuCommand('Settings', showSettings);
 run();
