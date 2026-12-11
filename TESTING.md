@@ -83,7 +83,7 @@ Results, traces and screenshots go to `.e2e/{report,results}`. The signed-in pro
 
 Builds the script, opens a fresh fixture pull request that requests the reviewer's review, and opens a **visible** Chromium with Violentmonkey and the script installed, signed in as the reviewer. One window, two tabs: the pull request and its files; the setup (extension settings, install, first page load) runs in that window's first tab, which is never closed, so the window opens once. About 5 seconds from window to ready; the steps and their times are logged. `--ui classic` or `--ui new` picks the PR UI (default `new`).
 
-Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript dialog (the optional merge confirmation) can't be answered by hand: it is accepted automatically and logged. When you close the browser, the pull request is closed and its branch deleted. Log: `.e2e/try.log`.
+Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript dialog (the optional merge confirmation) can't be answered by hand: it is accepted automatically and logged. When you close the browser, the pull request is closed and its branch deleted. Stopping `pnpm try` does the same, closing the browser first: Ctrl-C, SIGTERM or SIGHUP, or pnpm being killed outright (a stopped background task), which the script notices as its parent going away. A second signal exits at once, without the clean-up. Log: `.e2e/try.log`.
 
 ## Caveats
 

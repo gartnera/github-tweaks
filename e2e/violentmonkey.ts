@@ -18,6 +18,11 @@ export interface LaunchOptions {
   readonly warmUrl?: string;
   /** Progress, with the time since launch. */
   readonly log?: (message: string) => void;
+  /**
+   * Playwright's own SIGINT/SIGTERM/SIGHUP handling, which kills the browser and exits at once (default on). Off for
+   * `pnpm try`, which handles them itself so the browser closes and the pull request is cleaned up first.
+   */
+  readonly handleSignals?: boolean;
 }
 
 export interface Launched {
@@ -36,6 +41,9 @@ export async function launchWithViolentmonkey(profileName: string, signedIn: boo
     channel: 'chromium',
     headless: options.headed !== true,
     viewport: { width: 1440, height: 1000 },
+    handleSIGINT: options.handleSignals !== false,
+    handleSIGTERM: options.handleSignals !== false,
+    handleSIGHUP: options.handleSignals !== false,
     args: ['--disable-extensions-except=' + VIOLENTMONKEY_DIR, '--load-extension=' + VIOLENTMONKEY_DIR],
   });
   // The window's first tab does every step and is never closed: closing a window's last tab closes the window.

@@ -19,7 +19,7 @@
     "e2e:setup": "node e2e/setup.ts",
     "e2e:watch": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers GHT_SLOWMO=${GHT_SLOWMO:-400} playwright test --headed",
     "e2e:ui": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers playwright test --ui",
-    "try": "vite build && env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers node e2e/try.ts"
+    "try": "vite build && exec env PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers node e2e/try.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
