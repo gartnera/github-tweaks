@@ -47,10 +47,10 @@ test('Approve approves the head commit', async ({ page }) => {
   }
 });
 
-test('Approve and merge approves, then merges', async ({ page }) => {
+test('Approve and merge approves, then merges, in one click', async ({ page }) => {
   const pull = await createFixturePull('merge');
   try {
-    await installUserscript(page, { confirmMerge: true });
+    await installUserscript(page);
     const viewer = await openAsReviewer(page, pull);
     const button = page.locator('.ght-bar [data-ght-action="approve-merge"]');
     await expect(button).toBeEnabled();
@@ -62,14 +62,14 @@ test('Approve and merge approves, then merges', async ({ page }) => {
     });
     await button.click();
     await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
-    expect(asked).toMatch(/^Approve and .+ #\d+\?/);
+    expect(asked, 'asked for confirmation by default').toBe('');
     expect(await approvedBy(pull, viewer)).toBe(true);
   } finally {
     await cleanUp(pull);
   }
 });
 
-test('Approve and merge sends nothing when the confirmation is declined', async ({ page }) => {
+test('Approve and merge sends nothing when its optional confirmation is declined', async ({ page }) => {
   const pull = await createFixturePull('decline');
   try {
     await installUserscript(page, { confirmMerge: true });

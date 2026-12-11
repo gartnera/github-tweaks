@@ -41,7 +41,12 @@ try {
     await hidden.close();
   }
   log('opening the browser');
-  const context = await launchWithViolentmonkey('try', true, true);
+  // A profile per run, so a new session can start while an old window is still open.
+  const context = await launchWithViolentmonkey('try-' + String(Date.now()), true, true);
+  // Playwright dismisses dialogs nobody handles, so with "Ask before Approve and merge" switched on the answer would
+  // always be Cancel. Accept them instead, and log that one was shown.
+  context.on('page', (page) => page.on('dialog', (dialog) => { log('dialog accepted: ' + dialog.message().split('\n')[0]); void dialog.accept(); }));
+  for (const page of context.pages()) page.on('dialog', (dialog) => { log('dialog accepted: ' + dialog.message().split('\n')[0]); void dialog.accept(); });
   const [first] = context.pages();
   const notifications = first ?? (await context.newPage());
   await notifications.goto('https://github.com/notifications?query=' + encodeURIComponent('repo:' + TEST_REPO));

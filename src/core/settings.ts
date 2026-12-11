@@ -28,7 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   testSplit: true,
   approve: true,
   approveMerge: true,
-  confirmMerge: true,
+  confirmMerge: false,
   disabledGroups: [],
   extraPatterns: '',
   repoRules: '',

@@ -68,7 +68,7 @@ Playwright against real github.com. Projects:
 Specs:
 
 - `split.spec.ts`: hide and show test files on `/files`, `/changes` and a commit; the tweak and repository rules switched off; extra patterns, rescues and switched-off groups.
-- `review.spec.ts`: Approve; Approve and merge; a declined confirmation sends nothing; each button follows its switch. Uses fresh fixture pull requests, really merges some, then closes them and deletes their branches.
+- `review.spec.ts`: Approve; Approve and merge in one click (no dialog); with the optional confirmation switched on, declining it sends nothing; each button follows its switch. Uses fresh fixture pull requests, really merges some, then closes them and deletes their branches.
 - `navigation.spec.ts`: Approve, and Approve and merge, on a pull request opened from the notifications page, as a reviewer would.
 - `snapshots.spec.ts`: drift check. Each live page must still have its snapshot's signature, otherwise recapture.
 - `manager.spec.ts` (Violentmonkey only): a setting saved in the script's dialog persists through the manager's real storage and applies.
@@ -83,7 +83,7 @@ Results, traces and screenshots go to `.e2e/{report,results}`. The signed-in pro
 
 Builds the script, opens a fresh fixture pull request that requests the reviewer's review, and opens a **visible** Chromium with Violentmonkey and the script installed, signed in as the reviewer. It opens three tabs: notifications (filtered to the testing repository), the pull request, and its files. `--ui classic` or `--ui new` picks the PR UI (default `new`).
 
-Use it as you would GitHub. When you close the browser, the pull request is closed and its branch deleted. Log: `.e2e/try.log`.
+Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript dialog (the optional merge confirmation) can't be answered by hand: it is accepted automatically and logged. When you close the browser, the pull request is closed and its branch deleted. Log: `.e2e/try.log`.
 
 ## Caveats
 

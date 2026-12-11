@@ -96,12 +96,11 @@ test('Approve and merge works on a pull request opened from notifications', asyn
   const lines = record(page);
   try {
     await requestReview(pull.number, reviewer);
-    await installUserscript(page, { confirmMerge: true });
+    await installUserscript(page);
     await openFromNotifications(page, pull);
     const button = page.locator('.ght-bar [data-ght-action="approve-merge"]');
     await expect(button).toBeEnabled();
     await waitForQuiet(page);
-    page.once('dialog', (dialog) => void dialog.accept());
     await button.click();
     await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
   } finally {

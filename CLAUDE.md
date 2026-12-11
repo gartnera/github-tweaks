@@ -4,7 +4,7 @@ A userscript (Tampermonkey / Violentmonkey) for github.com, cut down from [Geld]
 
 - **Test split**: test files move to the bottom of a diff (PR Files changed, commit, compare), hidden behind a "N test files hidden · Show test files" row; dimmed in the file tree.
 - **Approve**: one click, no comment.
-- **Approve and merge**: approve, wait for GitHub to count it, merge with the repository's default method and GitHub's prefilled commit. Optional confirm (on by default).
+- **Approve and merge**: approve, wait for GitHub to count it, merge with the repository's default method and GitHub's prefilled commit. One click: no confirmation unless switched on in settings (off by default).
 
 Matching is configurable like Geld's: built-in test pattern groups (`src/core/test-patterns.ts`, copied from Geld) can be switched off, extra gitignore-style patterns with `!rescue` and `[owner/repo]` scopes, repository rules (`acme`, `!acme/widgets`, last match wins), and a path tester. Settings: the userscript menu command, or the ⚙ in the PR action bar.
 
