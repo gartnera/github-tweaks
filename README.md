@@ -13,12 +13,16 @@ Every tweak can be switched off. Matching works like Geld's: a file goes to the 
 
 ## Install
 
+With Tampermonkey or Violentmonkey installed, open [github-tweaks.user.js from the latest release](https://github.com/gartnera/github-tweaks/releases/latest/download/github-tweaks.user.js) and confirm. The manager checks the latest release for updates.
+
+To build it yourself:
+
 ```sh
 pnpm install
 pnpm build
 ```
 
-Install `dist/github-tweaks.user.js` in Tampermonkey or Violentmonkey. For development, run `pnpm dev` (rebuilds on change) and install the file with local-file tracking.
+Then install `dist/github-tweaks.user.js`. A local build has no update URL, so the manager leaves it alone. For development, run `pnpm dev` (rebuilds on change) and install the file with local-file tracking.
 
 To try it by hand in a throwaway browser with Violentmonkey and a test pull request, see `pnpm try` in [TESTING.md](TESTING.md).
 

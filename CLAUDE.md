@@ -53,5 +53,5 @@ For agents:
 ## Conventions
 
 - AGPL-3.0-only. Code taken from Geld says so in a header comment.
-- Bump `version` in `package.json` for a release (it becomes `@version`).
+- Releases: push a `vX.Y.Z` tag on `main` (or `gh release create vX.Y.Z --generate-notes`). `.github/workflows/release.yml` builds with `GHT_VERSION` from the tag and attaches `github-tweaks.user.js` and `.meta.js` to the release. Only then does the header carry `@downloadURL`/`@updateURL` (`releases/latest/download/…`), so a local or `pnpm dev` install never updates itself from a release. The tag is the version; `package.json`'s `version` is only the local build's. Tags must keep rising: managers only update to a higher `@version`. A suffixed tag (`v0.3.0-rc.1`) is a pre-release, which `latest` skips.
 - `.env` and `.e2e/` are git-ignored; never commit credentials, sessions or tokens.

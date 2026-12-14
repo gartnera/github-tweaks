@@ -1,0 +1,65 @@
+name: Release
+
+# Push a vX.Y.Z tag on main (git tag v0.2.0 && git push origin v0.2.0, or gh release create v0.2.0 --generate-notes):
+# the script is built with that version and attached to the tag's GitHub release, where installed copies update from
+# (releases/latest/download/, see vite.config.ts). A tag with a suffix (v0.3.0-rc.1) makes a pre-release, which
+# releases/latest skips.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check the tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then echo "::error::$TAG is not vX.Y.Z or vX.Y.Z-suffix"; exit 1; fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then echo "::error::$TAG is not on main"; exit 1; fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm vite build
+        env:
+          GHT_VERSION: ${{ steps.tag.outputs.version }}
+      - name: Check the header
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          for file in dist/github-tweaks.user.js dist/github-tweaks.meta.js; do
+            [ "$(awk '$2 == "@version" { print $3; exit }' "$file")" = "$VERSION" ] || { echo "::error::$file has no @version $VERSION"; exit 1; }
+            [ "$(awk '$2 == "@downloadURL" { print $3; exit }' "$file")" = "https://github.com/gartnera/github-tweaks/releases/latest/download/github-tweaks.user.js" ] || { echo "::error::$file has no @downloadURL"; exit 1; }
+          done
+          cat dist/github-tweaks.meta.js
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
+        run: |
+          files=(dist/github-tweaks.user.js dist/github-tweaks.meta.js)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag --generate-notes ${PRERELEASE:+--prerelease}
+          fi
