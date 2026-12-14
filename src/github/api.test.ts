@@ -1,4 +1,4 @@
-import { errorText, headFromCommitsPayload, mergeRequest, mergeWentThrough, parseMergeBox, submitReviewRequest } from './api';
+import { autoMergeRequest, errorText, headFromCommitsPayload, mergeRequest, mergeWentThrough, parseMergeBox, queueRequest, queueWentThrough, submitReviewRequest } from './api';
 
 const SHA = 'a'.repeat(40);
 
@@ -21,6 +21,24 @@ describe('mergeRequest', () => {
   it('carries no commit for a rebase', () => {
     const body = JSON.parse(String(mergeRequest('/o/r/pull/1', { method: 'REBASE', commitTitle: 'T', commitMessage: 'M', authorEmail: null }, '').init.body));
     expect(body).toEqual({ bypassBranchProtections: false, mergeMethod: 'REBASE' });
+  });
+});
+
+describe('autoMergeRequest', () => {
+  it('carries the method and the commit GitHub would write', () => {
+    const request = autoMergeRequest('/o/r/pull/7', { method: 'SQUASH', commitTitle: 'Title (#7)', commitMessage: 'Body', authorEmail: 'a@b.c' }, 'n1');
+    expect(request.url).toBe('/o/r/pull/7/page_data/enable_auto_merge');
+    expect(JSON.parse(String(request.init.body))).toEqual({ mergeMethod: 'SQUASH', commitTitle: 'Title (#7)', commitMessage: 'Body', authorEmail: 'a@b.c' });
+  });
+});
+
+describe('queueRequest', () => {
+  it('adds to the merge queue as GitHub Merge when ready does', () => {
+    const request = queueRequest('/o/r/pull/7', 'n1');
+    expect(request.url).toBe('/o/r/pull/7/page_data/enable_auto_merge');
+    expect(request.init.method).toBe('POST');
+    expect(request.init.headers).toMatchObject({ 'X-Fetch-Nonce': 'n1' });
+    expect(JSON.parse(String(request.init.body))).toEqual({ mergeMethod: 'GROUP' });
   });
 });
 
@@ -64,6 +82,9 @@ describe('parseMergeBox', () => {
       authorEmail: null,
       stacked: false,
       canQueue: false,
+      queued: false,
+      autoMerging: false,
+      canAutoMerge: false,
       verdicts: [{ login: 'rev', state: 'APPROVED' }],
       failedConditions: ['PULL_REQUEST_REVIEWS'],
     });
@@ -74,6 +95,19 @@ describe('parseMergeBox', () => {
     const ifStatuses = { ...payload, mergeRequirements: { ...payload.mergeRequirements, state: 'MERGEABLE_IF_STATUSES_PASS' } };
     expect(parseMergeBox({ ...ifStatuses, pullRequest: { ...payload.pullRequest, mergeStateStatus: 'CLEAN' } })?.mergeable).toBe(true);
     expect(parseMergeBox(ifStatuses)?.mergeable).toBe(false);
+  });
+
+  it('reads the merge queue: joinable, joined, or set to join once ready', () => {
+    const queue = { name: 'MERGE_QUEUE', allowableStatus: 'ALLOWED' };
+    const withQueue = (extra: Record<string, unknown>): unknown => ({ ...payload, pullRequest: { ...payload.pullRequest, viewerMergeActions: [queue], ...extra } });
+    expect(parseMergeBox(withQueue({}))).toMatchObject({ canQueue: true, queued: false, autoMerging: false, methods: [] });
+    expect(parseMergeBox(withQueue({ isInMergeQueue: true }))).toMatchObject({ canQueue: false, queued: true });
+    expect(parseMergeBox(withQueue({ autoMergeRequest: { mergeMethod: 'GROUP' } }))).toMatchObject({ canQueue: true, autoMerging: true });
+  });
+
+  it('reads auto-merge: on offer until it is on', () => {
+    expect(parseMergeBox({ ...payload, pullRequest: { ...payload.pullRequest, viewerCanEnableAutoMerge: true } })).toMatchObject({ canAutoMerge: true, autoMerging: false });
+    expect(parseMergeBox({ ...payload, pullRequest: { ...payload.pullRequest, viewerCanEnableAutoMerge: true, autoMergeRequest: { mergeMethod: 'SQUASH' } } })).toMatchObject({ canAutoMerge: false, autoMerging: true });
   });
 
   it('rejects anything else', () => {
@@ -98,5 +132,12 @@ describe('answers', () => {
     expect(mergeWentThrough({ status: 'merged' })).toBe(true);
     expect(mergeWentThrough({ status: 'failed' })).toBe(false);
     expect(mergeWentThrough({ error: 'nope' })).toBe(false);
+  });
+
+  it('tells a queued pull request from a failure, an empty answer included', () => {
+    expect(queueWentThrough(null)).toBe(true);
+    expect(queueWentThrough({})).toBe(true);
+    expect(queueWentThrough({ status: 'failed' })).toBe(false);
+    expect(queueWentThrough({ error: 'nope' })).toBe(false);
   });
 });

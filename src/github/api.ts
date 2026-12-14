@@ -33,6 +33,12 @@ export interface MergeBox {
   readonly stacked: boolean;
   /** The repository merges through a merge queue the viewer may join: GitHub's box offers the queue instead of a merge. */
   readonly canQueue: boolean;
+  /** In the merge queue now. */
+  readonly queued: boolean;
+  /** GitHub will merge it, or add it to the queue, once the requirements are met (auto-merge, or the queue's "Merge when ready" while checks run). */
+  readonly autoMerging: boolean;
+  /** The viewer may turn auto-merge on (the repository allows it and it is not on yet). */
+  readonly canAutoMerge: boolean;
   readonly verdicts: readonly ReviewVerdict[];
   /** Merge conditions GitHub reports as failed, by type (`REQUIRED_STATUS_CHECKS`, `PULL_REQUEST_REVIEWS`, ...). */
   readonly failedConditions: readonly string[];
@@ -91,6 +97,25 @@ export function mergeRequest(pullPath: string, submission: MergeSubmission, nonc
 }
 
 /**
+ * What GitHub's merge box sends for "Merge when ready" in a repository with a merge queue: `enable_auto_merge` with the
+ * queue's grouped strategy. GitHub adds the pull request to the queue at once, or once its requirements are met; the
+ * queue's own settings choose the merge method.
+ */
+export function queueRequest(pullPath: string, nonce: string): Request {
+  return { url: pullPath + '/page_data/enable_auto_merge', init: { method: 'POST', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify({ mergeMethod: 'GROUP' }) } };
+}
+
+/**
+ * What GitHub's merge box sends for "Enable auto-merge": `enable_auto_merge` with the method and the commit GitHub would
+ * write, which it merges with once the requirements are met.
+ */
+export function autoMergeRequest(pullPath: string, submission: MergeSubmission, nonce: string): Request {
+  const body: Record<string, string> = { mergeMethod: submission.method, commitTitle: submission.commitTitle, commitMessage: submission.commitMessage };
+  if (submission.authorEmail !== null) body.authorEmail = submission.authorEmail;
+  return { url: pullPath + '/page_data/enable_auto_merge', init: { method: 'POST', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify(body) } };
+}
+
+/**
  * Whether GitHub would merge it now, as its merge box decides: `MERGEABLE`, or `MERGEABLE_IF_STATUSES_PASS` with a
  * `mergeStateStatus` of `CLEAN`, `HAS_HOOKS` or `UNSTABLE` (a non-required check pending or failing).
  */
@@ -135,6 +160,9 @@ export function parseMergeBox(payload: unknown): MergeBox | null {
     authorEmail: email === '' ? null : email,
     stacked: conditions.some((condition) => condition.type === 'STACK' && condition.isStacked === true),
     canQueue: queue?.allowableStatus === 'ALLOWED' && pull.isInMergeQueue !== true,
+    queued: pull.isInMergeQueue === true,
+    autoMerging: isRecord(pull.autoMergeRequest),
+    canAutoMerge: pull.viewerCanEnableAutoMerge === true && !isRecord(pull.autoMergeRequest),
     verdicts,
     failedConditions: conditions.filter((condition) => condition.result === 'FAILED').map((condition) => stringOf(condition.type)).filter((type) => type !== ''),
   };
@@ -160,6 +188,11 @@ export function errorText(what: string, status: number, payload: unknown): strin
 /** A merge answer that went through: `{ status: "merged" }` rather than `"failed"` or an error. */
 export function mergeWentThrough(payload: unknown): boolean {
   return isRecord(payload) && payload.status !== 'failed' && payload.error === undefined;
+}
+
+/** A queue answer that went through: anything but `{ status: "failed" }` or an error (GitHub may answer with no body). */
+export function queueWentThrough(payload: unknown): boolean {
+  return !isRecord(payload) || (payload.status !== 'failed' && payload.error === undefined);
 }
 
 async function send(request: Request): Promise<{ readonly ok: boolean; readonly status: number; readonly payload: unknown }> {
@@ -202,6 +235,18 @@ export function approve(pullPath: string, headSha: string): Promise<string | nul
 export async function merge(pullPath: string, submission: MergeSubmission): Promise<string | null> {
   const answer = await send(mergeRequest(pullPath, submission, fetchNonce()));
   return answer.ok && mergeWentThrough(answer.payload) ? null : errorText('merge', answer.status, answer.payload);
+}
+
+/** Null when GitHub took it (queued, or set to join the queue once ready), else GitHub's reason. */
+export async function enqueue(pullPath: string): Promise<string | null> {
+  const answer = await send(queueRequest(pullPath, fetchNonce()));
+  return answer.ok && queueWentThrough(answer.payload) ? null : errorText('add the pull request to the merge queue', answer.status, answer.payload);
+}
+
+/** Null when GitHub turned auto-merge on, else GitHub's reason. */
+export async function enableAutoMerge(pullPath: string, submission: MergeSubmission): Promise<string | null> {
+  const answer = await send(autoMergeRequest(pullPath, submission, fetchNonce()));
+  return answer.ok && queueWentThrough(answer.payload) ? null : errorText('enable auto-merge', answer.status, answer.payload);
 }
 
 const SHA = /^[0-9a-f]{40}$/i;

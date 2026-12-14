@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import type { MergeBox } from './api';
-import { tooltip } from './review-group';
+import { mergeBlocker, tooltip } from './review-group';
 
-const box: MergeBox = { open: true, draft: false, mergeable: false, methods: ['SQUASH'], commitTitle: '', commitMessage: '', authorEmail: null, stacked: false, canQueue: false, verdicts: [], failedConditions: [] };
+const box: MergeBox = { open: true, draft: false, mergeable: false, methods: ['SQUASH'], commitTitle: '', commitMessage: '', authorEmail: null, stacked: false, canQueue: false, queued: false, autoMerging: false, canAutoMerge: false, verdicts: [], failedConditions: [] };
+const queueBox: MergeBox = { ...box, methods: [], canQueue: true };
 
 describe('tooltip', () => {
   it('tells the reader to hold the key for the rocket, and what a click does while held', () => {
@@ -11,8 +12,39 @@ describe('tooltip', () => {
     expect(tooltip('merge', { box, held: false }, 'This pull request is a draft', 'Ctrl')).toEqual(['Approve and merge (squash)', 'Unavailable: This pull request is a draft']);
   });
 
+  it('offers the merge queue where the repository has one, with no method of ours', () => {
+    expect(tooltip('merge', { box: queueBox, held: false }, null, '⌘')).toEqual(['Hold ⌘ and click to approve and add to the merge queue']);
+    expect(tooltip('merge', { box: queueBox, held: true }, null, '⌘')).toEqual(['Approve and add to the merge queue now']);
+  });
+
+  it('says what happens with auto-merge where the repository allows it', () => {
+    expect(tooltip('merge', { box: { ...box, canAutoMerge: true }, held: true }, null, '⌘')).toEqual(['Approve and merge (squash) now', 'Turns on auto-merge if GitHub will not merge yet']);
+    expect(tooltip('merge', { box: { ...box, autoMerging: true }, held: true }, null, '⌘')).toEqual(['Approve for auto-merge now', 'Auto-merge is on: GitHub merges once requirements are met']);
+  });
+
   it('names the instant key on ✓ and ✗', () => {
     expect(tooltip('approve', { box, held: false }, null, 'Ctrl')).toEqual(['Approve', 'Hold Ctrl and click to approve at once']);
     expect(tooltip('request changes', { box, held: true }, null, 'Ctrl')).toEqual(['Request changes now, without a comment']);
+  });
+});
+
+describe('mergeBlocker', () => {
+  it('lets a merge queue through, but not twice', () => {
+    expect(mergeBlocker(queueBox, false)).toBeNull();
+    expect(mergeBlocker({ ...queueBox, canQueue: false, queued: true }, false)).toBe('Already in the merge queue');
+    // Set to join once ready: an approval may be what it waits on, so the viewer's own (none here) is still let through.
+    expect(mergeBlocker({ ...queueBox, autoMerging: true }, false)).toBeNull();
+  });
+
+  it('lets an approval through to auto-merge that is on, even with no direct method, but not twice', () => {
+    expect(mergeBlocker({ ...box, methods: [], autoMerging: true }, false)).toBeNull();
+  });
+
+  it('refuses stacks, drafts, the author and a viewer with no way to merge', () => {
+    expect(mergeBlocker({ ...queueBox, stacked: true }, false)).toBe('Stacked pull requests are not supported, use GitHub merge box');
+    expect(mergeBlocker({ ...box, draft: true }, false)).toBe('This pull request is a draft');
+    expect(mergeBlocker(box, true)).toBe('You cannot approve your own pull request');
+    expect(mergeBlocker({ ...box, methods: [] }, false)).toBe('You cannot merge this pull request');
+    expect(mergeBlocker(box, false)).toBeNull();
   });
 });

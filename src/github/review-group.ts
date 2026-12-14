@@ -2,7 +2,7 @@ import type { Settings } from '../core/settings';
 import { h, own } from '../ui/dom';
 import { ICON_CHECK, ICON_CHECK_SEND, ICON_COMMENT, ICON_GEAR, ICON_ROCKET, ICON_SPINNER, ICON_X, iconSpan } from '../ui/icons';
 import type { MergeBox, MergeMethod, ReviewEvent } from './api';
-import { METHOD_LABEL, fetchMergeBox, headSha, merge, submitReview } from './api';
+import { METHOD_LABEL, enableAutoMerge, enqueue, fetchMergeBox, headSha, merge, submitReview } from './api';
 import { authorLogin, viewerLogin } from './page';
 
 /**
@@ -19,6 +19,8 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const INSTANT_KEY = MAC ? '⌘' : 'Ctrl';
 const MERGE_POLL_TRIES = 8;
 const MERGE_POLL_MS = 1000;
+/** How often the merge box is read while GitHub has yet to answer a queue request: it can queue long before it answers. */
+const QUEUE_POLL_MS = 3000;
 
 /** GitHub's review control, the new UI's (every tab) and the classic Files changed one. */
 const REACT_REVIEW_CONTROL = '[class*="ReviewMenuButton"]';
@@ -98,8 +100,10 @@ export function mergeBlocker(box: MergeBox | null, own: boolean): string | null 
   if (box === null) return 'GitHub did not say whether this can be merged';
   if (box.draft) return 'This pull request is a draft';
   if (box.stacked) return 'Stacked pull requests are not supported, use GitHub merge box';
-  if (box.canQueue) return 'This repository uses a merge queue, use GitHub merge box';
-  if (box.methods.length === 0) return 'You cannot merge this pull request';
+  if (box.queued) return 'Already in the merge queue';
+  // Auto-merge on (or set to join the queue once ready): an approval may still be what it waits on, so only one already given blocks.
+  if (box.autoMerging && viewerApproved(box)) return box.canQueue ? 'Already set to join the merge queue when ready' : 'Auto-merge is already on';
+  if (!box.canQueue && !box.autoMerging && box.methods.length === 0) return 'You cannot merge this pull request';
   return null;
 }
 
@@ -137,9 +141,19 @@ export function tooltip(segment: Segment, state: Pick<Mounted, 'box' | 'held'>, 
     case 'comment':
       return ['Comment'];
     case 'merge': {
-      const what = (viewerApproved(state.box) ? 'Merge' : 'Approve and merge') + (method === undefined ? '' : ' (' + METHOD_SHORT[method] + ')');
+      const approved = viewerApproved(state.box);
+      const what =
+        state.box?.canQueue === true
+          ? (approved ? 'Add' : 'Approve and add') + ' to the merge queue'
+          : state.box?.autoMerging === true
+            ? 'Approve for auto-merge'
+            : (approved ? 'Merge' : 'Approve and merge') + (method === undefined ? '' : ' (' + METHOD_SHORT[method] + ')');
       if (blocker !== null) return [what, 'Unavailable: ' + blocker];
-      return state.held ? [what + ' now'] : ['Hold ' + key + ' and click to ' + what.charAt(0).toLowerCase() + what.slice(1)];
+      const first = state.held ? what + ' now' : 'Hold ' + key + ' and click to ' + what.charAt(0).toLowerCase() + what.slice(1);
+      if (state.box?.canQueue === true) return [first];
+      if (state.box?.autoMerging === true) return [first, 'Auto-merge is on: GitHub merges once requirements are met'];
+      if (state.box?.canAutoMerge === true) return [first, 'Turns on auto-merge if GitHub will not merge yet'];
+      return [first];
     }
   }
 }
@@ -330,10 +344,54 @@ async function runReview(state: Mounted, event: ReviewEvent, body: string): Prom
   else openPanel(state, event, failure);
 }
 
+/** Null once the merge box shows it queued or set to queue, read every few seconds until `done` says the answer came. */
+async function waitQueued(pullPath: string, done: () => boolean): Promise<null> {
+  while (!done()) {
+    await sleep(QUEUE_POLL_MS);
+    if (done()) break;
+    const box = await fetchMergeBox(pullPath, 'SQUASH');
+    if (box !== null && (box.queued || box.autoMerging)) return null;
+  }
+  return new Promise<null>(() => undefined);
+}
+
+/**
+ * Approve, then GitHub's "Merge when ready": the queue waits for the checks and the approval itself, so there is no
+ * waiting here for GitHub to count the approval, and the queue's settings choose the method.
+ */
+async function approveAndQueue(state: Mounted, box: MergeBox): Promise<string | null> {
+  const approved = viewerApproved(box);
+  if (state.settings.confirmMerge) {
+    const number = state.pullPath.split('/').pop() ?? '';
+    if (!window.confirm((approved ? 'Add' : 'Approve and add') + ' #' + number + ' to the merge queue?')) return null;
+  }
+  if (!approved) {
+    const sha = await headSha(state.pullPath);
+    if (sha === null) return 'Could not find the head commit to approve.';
+    const failed = await submitReview(state.pullPath, 'approve', '', sha);
+    if (failed !== null) return failed;
+    log('approved', state.pullPath, sha);
+  }
+  // Already set to join the queue once ready (the blocker lets it through only unapproved): the approval was all it needed.
+  if (box.autoMerging) {
+    finish(state, 'approved; set to join the merge queue when ready');
+    return null;
+  }
+  let answered = false;
+  const answer = enqueue(state.pullPath).finally(() => {
+    answered = true;
+  });
+  const failed = await Promise.race([answer, waitQueued(state.pullPath, () => answered)]);
+  if (failed !== null) return (approved ? '' : 'Approved, but ') + failed;
+  finish(state, 'added to the merge queue');
+  return null;
+}
+
 async function approveAndMerge(state: Mounted): Promise<string | null> {
   let box = await fetchMergeBox(state.pullPath, 'SQUASH');
   const blocker = mergeBlocker(box, ownPull());
   if (box === null || blocker !== null) return blocker ?? 'GitHub did not answer.';
+  if (box.canQueue) return approveAndQueue(state, box);
   const method: MergeMethod = box.methods[0] ?? 'SQUASH';
   // GitHub writes a different commit for each method: ask again for the method that will be used.
   if (method !== 'SQUASH') box = (await fetchMergeBox(state.pullPath, method)) ?? box;
@@ -341,9 +399,13 @@ async function approveAndMerge(state: Mounted): Promise<string | null> {
 
   if (state.settings.confirmMerge) {
     const number = state.pullPath.split('/').pop() ?? '';
-    const unmet = box.mergeable || box.failedConditions.length === 0 ? '' : '\n\nGitHub reports unmet: ' + box.failedConditions.join(', ') + '. Approving may not be enough.';
+    if (box.autoMerging) {
+      if (!window.confirm('Approve #' + number + '?\n\nAuto-merge is on: GitHub merges it once requirements are met.')) return null;
+    }
+    const fallback = box.canAutoMerge ? ' Auto-merge is turned on if it cannot merge yet.' : ' Approving may not be enough.';
+    const unmet = box.mergeable || box.failedConditions.length === 0 ? '' : '\n\nGitHub reports unmet: ' + box.failedConditions.join(', ') + '.' + fallback;
     const title = method === 'REBASE' ? '' : '\n\n' + box.commitTitle;
-    if (!window.confirm((approved ? '' : 'Approve and ') + METHOD_LABEL[method].toLowerCase() + ' #' + number + '?' + title + unmet)) return null;
+    if (!box.autoMerging && !window.confirm((approved ? '' : 'Approve and ') + METHOD_LABEL[method].toLowerCase() + ' #' + number + '?' + title + unmet)) return null;
   }
 
   if (!approved) {
@@ -353,13 +415,33 @@ async function approveAndMerge(state: Mounted): Promise<string | null> {
     if (failed !== null) return failed;
     log('approved', state.pullPath, sha);
   }
+  // Auto-merge is on: GitHub merges it itself once the approval counts, and a merge of ours would race it.
+  if (box.autoMerging) {
+    finish(state, 'approved; auto-merge is on');
+    return null;
+  }
 
   // GitHub takes a moment to count the new approval toward the merge requirements.
   let fresh: MergeBox | null = box;
   for (let attempt = 0; attempt < MERGE_POLL_TRIES; attempt += 1) {
     fresh = await fetchMergeBox(state.pullPath, method);
-    if (fresh?.mergeable === true) break;
+    if (fresh?.mergeable === true || fresh?.open === false) break;
     await sleep(MERGE_POLL_MS);
+  }
+  // Auto-merge that was on may have merged it as soon as the approval counted.
+  if (fresh !== null && !fresh.open) {
+    finish(state, 'merged by auto-merge');
+    return null;
+  }
+  if (fresh !== null && !fresh.mergeable && fresh.autoMerging) {
+    finish(state, (approved ? '' : 'approved; ') + 'auto-merge already on');
+    return null;
+  }
+  if (fresh !== null && !fresh.mergeable && fresh.canAutoMerge) {
+    const failed = await enableAutoMerge(state.pullPath, { method, commitTitle: fresh.commitTitle, commitMessage: fresh.commitMessage, authorEmail: fresh.authorEmail });
+    if (failed !== null) return (approved ? '' : 'Approved, but ') + failed;
+    finish(state, (approved ? '' : 'approved; ') + 'auto-merge enabled (' + method + ')');
+    return null;
   }
   if (fresh === null || !fresh.mergeable) {
     const unmet = fresh === null || fresh.failedConditions.length === 0 ? 'requirements not met' : fresh.failedConditions.join(', ');
