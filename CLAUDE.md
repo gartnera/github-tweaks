@@ -16,7 +16,7 @@ Matching is configurable like Geld's: each category's built-in pattern groups (`
 
 - `pnpm dev`: `vite build --watch`. Install `dist/github-tweaks.user.js` in the userscript manager with local-file tracking. The plugin's dev server (`vite`) does **not** work on github.com: it injects a `<script src=127.0.0.1>`, which GitHub's CSP blocks.
 - `pnpm build`: typecheck and build. `pnpm typecheck`, `pnpm test` (vitest: unit tests and DOM tests on captured pages).
-- End-to-end (real github.com, `gartnera/github-tweaks-testing`): see Testing.
+- End-to-end (real github.com, `gh-tweaks/github-tweaks-testing`): see Testing.
 
 ## Layout
 
@@ -37,12 +37,12 @@ See [TESTING.md](TESTING.md) for every flow and its caveats. In short, run the n
 
 1. `pnpm test`: unit tests and DOM tests on the snapshot matrix in `test/fixtures/<variant>/<page>` (`test/fixtures/matrix.ts`: variants `signed-out`/`classic`/`new`, the diff reader each page must reach, and the signature each must match). Runs in CI.
 2. `pnpm e2e:capture`: recaptures the matrix from the shared fixture PR (#1). Run it when GitHub's markup changes.
-3. `pnpm e2e`: Playwright on real github.com (`gartnera/github-tweaks-testing`). Projects `public` (signed out), `reviewer-classic`/`reviewer-new` (script injected with a GM_* shim, `e2e/userscript.ts`) and `violentmonkey` (new UI, script installed in a real Violentmonkey MV3, `e2e/violentmonkey.ts`). The signed-in projects really approve and merge fresh fixture PRs, then close them and delete their branches.
+3. `pnpm e2e`: Playwright on real github.com (`gh-tweaks/github-tweaks-testing`, an organization's, for merge queues; base branches `e2e-automerge`, `e2e-queue`, `e2e-queue-held` carry their own rulesets, `main` none). Projects `public` (signed out), `reviewer-classic`/`reviewer-new` (script injected with a GM_* shim, `e2e/userscript.ts`) and `violentmonkey` (new UI, script installed in a real Violentmonkey MV3, `e2e/violentmonkey.ts`). The signed-in projects really approve and merge fresh fixture PRs, then close them and delete their branches.
 4. `pnpm try [--ui classic|new]`: a visible browser with Violentmonkey, the script and a fresh fixture PR, for trying it by hand.
 
 Setup, once: `pnpm e2e:install` (Chromium and Violentmonkey into `.e2e`), `pnpm e2e:setup` (seeds `main`, grants the reviewer write access), `pnpm e2e:login` when the session expires (reads `.env`: `TEST_USER`, `TEST_PASSWORD`, optional `TEST_TOTP_SECRET`; never print them; `--headed` for a device-verification prompt).
 
-Accounts: fixture PRs are opened through the REST API as the repository owner (author); the browser signs in as `TEST_USER` (reviewer), since GitHub refuses an author's own approval. `reviewer-classic`, `reviewer-new` and `violentmonkey` flip the reviewer's GitHub feature previews, which are account-wide: run projects one at a time.
+Accounts: fixture PRs are opened through the REST API as `gartnera` (author, an org admin); the browser signs in as `TEST_USER` (reviewer), since GitHub refuses an author's own approval. `reviewer-classic`, `reviewer-new` and `violentmonkey` flip the reviewer's GitHub feature previews, which are account-wide: run projects one at a time.
 
 For agents:
 

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { hasReviewerSession } from './env.ts';
 import type { FixturePull } from './github.ts';
-import { authorLogin, cleanUp, createFixturePull, pullState, reviews } from './github.ts';
+import { AUTO_MERGE_BASE, QUEUE_BASE, QUEUE_HELD_BASE, authorLogin, autoMergeMethod, cleanUp, createFixturePull, enableAutoMergeAsAuthor, ensureAutoMergeBase, ensureQueueBases, mergeGroupHeads, pullState, queueState, reviews, setHoldCheck } from './github.ts';
 import { installUserscript, instantClick, waitForQuiet } from './userscript.ts';
 
 /**
@@ -178,4 +178,117 @@ test('the group and the rocket follow their switches', async ({ page }) => {
   } finally {
     await cleanUp(pull);
   }
+});
+
+test.describe('auto-merge', () => {
+  test.beforeAll(async () => {
+    await ensureAutoMergeBase();
+  });
+
+  /** A fixture against the auto-merge base, its required check held pending. */
+  async function heldPull(label: string): Promise<FixturePull> {
+    const pull = await createFixturePull(label, AUTO_MERGE_BASE);
+    await setHoldCheck(pull.headSha, 'pending');
+    return pull;
+  }
+
+  test('with a required check pending, the rocket approves and turns auto-merge on, which merges once it passes', async ({ page }) => {
+    const pull = await heldPull('automerge-on');
+    try {
+      await installUserscript(page);
+      const viewer = await openAsReviewer(page, pull);
+      const rocket = segment(page, 'merge');
+      await expect(rocket).toBeVisible();
+      await expect(rocket).toHaveAttribute('data-tip', /Turns on auto-merge if GitHub will not merge yet/);
+      await waitForQuiet(page);
+      await instantClick(page, rocket);
+      // On with GitHub's default method for the viewer.
+      await expect.poll(() => autoMergeMethod(pull.number), { timeout: 60_000 }).not.toBeNull();
+      expect(await approvedBy(pull, viewer)).toBe(true);
+      expect(await pullState(pull.number)).toEqual({ state: 'open', merged: false });
+      await expect(page.locator('.ght-panel__error')).toHaveCount(0);
+      await setHoldCheck(pull.headSha, 'success');
+      await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
+    } finally {
+      await cleanUp(pull);
+    }
+  });
+
+  test('with auto-merge already on, the rocket only approves and leaves the merge to GitHub', async ({ page }) => {
+    const pull = await heldPull('automerge-already');
+    try {
+      await enableAutoMergeAsAuthor(pull.number);
+      await installUserscript(page);
+      const viewer = await openAsReviewer(page, pull);
+      const rocket = segment(page, 'merge');
+      await expect(rocket).toHaveAttribute('data-tip', /approve for auto-merge[\s\S]*Auto-merge is on/i);
+      await waitForQuiet(page);
+      await instantClick(page, rocket);
+      await expect.poll(() => approvedBy(pull, viewer), { timeout: 30_000 }).toBe(true);
+      // Reloaded once done, with no failure shown: then the rocket stands blocked, since the approval is all it could add.
+      await page.waitForLoadState('load');
+      await expect(rocket).toHaveAttribute('data-tip', /Auto-merge is already on/);
+      expect(await pullState(pull.number)).toEqual({ state: 'open', merged: false });
+      expect(await autoMergeMethod(pull.number)).toBe('squash');
+      await setHoldCheck(pull.headSha, 'success');
+      await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
+    } finally {
+      await cleanUp(pull);
+    }
+  });
+});
+
+test.describe('merge queue', () => {
+  test.beforeAll(async () => {
+    await ensureQueueBases();
+  });
+
+  test('the rocket approves and adds the pull request to the merge queue, which merges it', async ({ page }) => {
+    const pull = await createFixturePull('queue', QUEUE_BASE);
+    try {
+      await installUserscript(page);
+      const viewer = await openAsReviewer(page, pull);
+      const rocket = segment(page, 'merge');
+      await expect(rocket).toHaveAttribute('data-tip', /approve and add to the merge queue/i);
+      await waitForQuiet(page);
+      await instantClick(page, rocket);
+      await expect.poll(() => approvedBy(pull, viewer), { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 120_000 }).toBe(true);
+      expect((await queueState(pull.number)).added, 'merged through the queue').toBeGreaterThan(0);
+    } finally {
+      await cleanUp(pull);
+    }
+  });
+
+  test('with a required check pending, the rocket sets it to join the queue once ready', async ({ page }) => {
+    test.setTimeout(240_000);
+    const pull = await createFixturePull('queue-held', QUEUE_HELD_BASE);
+    try {
+      await setHoldCheck(pull.headSha, 'pending');
+      await installUserscript(page);
+      const viewer = await openAsReviewer(page, pull);
+      const rocket = segment(page, 'merge');
+      await expect(rocket).toHaveAttribute('data-tip', /approve and add to the merge queue/i);
+      await waitForQuiet(page);
+      await instantClick(page, rocket);
+      await expect.poll(async () => (await queueState(pull.number)).autoMerge, { timeout: 60_000 }).toBe(true);
+      await expect.poll(() => approvedBy(pull, viewer), { timeout: 30_000 }).toBe(true);
+      expect((await queueState(pull.number)).inQueue).toBe(false);
+      // Ready: it joins the queue, whose merge group waits on the same check, then merges.
+      await setHoldCheck(pull.headSha, 'success');
+      await expect.poll(async () => (await queueState(pull.number)).added, { timeout: 90_000 }).toBeGreaterThan(0);
+      expect((await queueState(pull.number)).added).toBe(1);
+      await expect
+        .poll(
+          async () => {
+            for (const sha of await mergeGroupHeads(QUEUE_HELD_BASE)) await setHoldCheck(sha, 'success');
+            return (await pullState(pull.number)).merged;
+          },
+          { timeout: 120_000, intervals: [5_000] },
+        )
+        .toBe(true);
+    } finally {
+      await cleanUp(pull);
+    }
+  });
 });

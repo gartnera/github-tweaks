@@ -14,10 +14,11 @@ export const VIOLENTMONKEY_VERSION = '2.50.0';
 export const VIOLENTMONKEY_DIR = join(WORK, 'extensions', 'violentmonkey-' + VIOLENTMONKEY_VERSION);
 /** src/testing/signature.ts for the browser, built by e2e/global-setup.ts. */
 export const SIGNATURE_BUNDLE = join(WORK, 'bundle', 'signature.js');
-export const TEST_REPO = process.env.GHT_TEST_REPO ?? 'gartnera/github-tweaks-testing';
+/** An organization's: merge queues exist only there. */
+export const TEST_REPO = process.env.GHT_TEST_REPO ?? 'gh-tweaks/github-tweaks-testing';
 export const CREDENTIALS_FILE = process.env.GHT_CREDENTIALS_FILE ?? join(ROOT, '.env');
-/** Opens the fixture pull requests: the testing repository's owner unless GHT_AUTHOR says otherwise. */
-export const AUTHOR = process.env.GHT_AUTHOR ?? TEST_REPO.split('/')[0] ?? '';
+/** Opens the fixture pull requests: an admin of the testing repository's organization, unless GHT_AUTHOR says otherwise. */
+export const AUTHOR = process.env.GHT_AUTHOR ?? 'gartnera';
 
 export function ensureDir(path: string): string {
   mkdirSync(path, { recursive: true, mode: 0o700 });
