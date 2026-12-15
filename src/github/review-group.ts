@@ -8,7 +8,7 @@ import { authorLogin, viewerLogin } from './page';
 /**
  * The review controls on pull request pages, in GitHub's own place for its review button, which they hide: one button
  * group [✓ | ✗ | 💬 | 🚀]. A click on ✓, ✗ or 💬 opens a small box for a comment with that verdict; ⌘-click (Ctrl-click
- * off a Mac) on ✓ approves at once, on ✗ requests changes at once. 🚀 approves and merges in one click, and is live only
+ * off a Mac) on ✓ approves at once, on ✗ requests changes at once, on 💬 submits the pending review comments at once. 🚀 approves and merges in one click, and is live only
  * while ⌘ (Ctrl) is held. The pattern, the glyphs and the requests are Geld's (quick-review.ts, AGPL-3.0-only).
  */
 
@@ -139,7 +139,7 @@ export function tooltip(segment: Segment, state: Pick<Mounted, 'box' | 'held'>, 
     case 'request changes':
       return state.held ? ['Request changes now, without a comment'] : ['Request changes', 'Hold ' + key + ' and click to send at once'];
     case 'comment':
-      return ['Comment'];
+      return state.held ? ['Submit pending comments now, without a summary'] : ['Comment', 'Hold ' + key + ' and click to submit pending comments at once'];
     case 'merge': {
       const approved = viewerApproved(state.box);
       const what =
@@ -480,7 +480,8 @@ function onSegmentClick(state: Mounted, segment: Segment, click: MouseEvent): vo
     if (instant && mergeBlocker(state.box, ownPull()) === null) void runMerge(state);
     return;
   }
-  if (instant && segment !== 'comment' && (state.panel?.body?.value.trim() ?? '') === '') {
+  // An instant comment sends only the pending review comments: with none, GitHub refuses and the box opens with its reason.
+  if (instant && (state.panel?.body?.value.trim() ?? '') === '') {
     closePanel(state);
     void runReview(state, segment, '');
     return;

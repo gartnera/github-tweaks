@@ -25,6 +25,8 @@ describe('tooltip', () => {
   it('names the instant key on ✓ and ✗', () => {
     expect(tooltip('approve', { box, held: false }, null, 'Ctrl')).toEqual(['Approve', 'Hold Ctrl and click to approve at once']);
     expect(tooltip('request changes', { box, held: true }, null, 'Ctrl')).toEqual(['Request changes now, without a comment']);
+    expect(tooltip('comment', { box, held: false }, null, '⌘')).toEqual(['Comment', 'Hold ⌘ and click to submit pending comments at once']);
+    expect(tooltip('comment', { box, held: true }, null, '⌘')).toEqual(['Submit pending comments now, without a summary']);
   });
 });
 
