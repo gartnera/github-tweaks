@@ -1,6 +1,6 @@
 # Testing github-tweaks
 
-Five flows, from the cheapest to the slowest. Run the narrowest one that covers your change first.
+Five flows, from the cheapest to the slowest, and the README's GIFs. Run the narrowest one that covers your change first.
 
 | Flow | Command | Runs where | Touches github.com |
 | --- | --- | --- | --- |
@@ -9,6 +9,7 @@ Five flows, from the cheapest to the slowest. Run the narrowest one that covers 
 | Live end-to-end | `pnpm e2e [--project …]` | locally | yes: opens, approves, merges and closes pull requests |
 | Try it by hand | `pnpm try [--ui classic\|new]` | locally, visible browser | yes: one pull request |
 | One-time setup | `pnpm e2e:install`, `pnpm e2e:setup`, `pnpm e2e:login` | locally | setup and login only |
+| README GIFs | `pnpm media` | locally, headless | yes: opens, approves, merges and closes pull requests |
 
 Everything local writes under `.e2e/`, which git ignores: browsers, the Violentmonkey build, sessions, reports, logs.
 
@@ -84,6 +85,12 @@ Results, traces and screenshots go to `.e2e/{report,results}`. The signed-in pro
 Builds the script, opens a fresh fixture pull request that requests the reviewer's review, and opens a **visible** Chromium with Violentmonkey and the script installed, signed in as the reviewer. One window, two tabs: the pull request and its files; the setup (extension settings, install, first page load) runs in that window's first tab, which is never closed, so the window opens once. About 5 seconds from window to ready; the steps and their times are logged. `--ui classic` or `--ui new` picks the PR UI (default `new`).
 
 Use it as you would GitHub. The browser is driven by Playwright, so a JavaScript dialog (the optional merge confirmation) can't be answered by hand: it is accepted automatically and logged. When you close the browser, the pull request is closed and its branch deleted. Stopping `pnpm try` does the same, closing the browser first: Ctrl-C, SIGTERM or SIGHUP, or pnpm being killed outright (a stopped background task), which the script notices as its parent going away. A second signal exits at once, without the clean-up. Log: `.e2e/try.log`.
+
+## 5. README GIFs: `pnpm media`
+
+Remakes `docs/media/` (`e2e/media.ts`): opens a demo pull request (a small rate limiter with tests, docs, a lockfile, tool and agent config), views it as the reviewer with the script injected in the new PR UI, records each clip from Chromium's screencast at 2x with a drawn cursor and ⌘ badge (headless has neither), and turns the frames into GIFs with ffmpeg (must be on PATH). The review clip approves the demo pull request; the merge clip opens a second one under `fixtures/` and really approves and merges it. Both are closed and their branches deleted at the end; a run that is stopped leaves the demo pull request open, and the next run reuses it.
+
+`--only split,tree,categories,counts,review,merge,settings` records some clips; `--encode-only` remakes the GIFs from the last frames in `.e2e/media` without github.com (`GHT_MEDIA_FPS`, `GHT_MEDIA_COLORS`, `GHT_MEDIA_WIDTH` tune them). Run it after a visible change, look at the GIFs, and commit them with the change.
 
 ## Caveats
 

@@ -17,6 +17,7 @@ Matching is configurable like Geld's: each category's built-in pattern groups (`
 - `pnpm dev`: `vite build --watch`. Install `dist/github-tweaks.user.js` in the userscript manager with local-file tracking. The plugin's dev server (`vite`) does **not** work on github.com: it injects a `<script src=127.0.0.1>`, which GitHub's CSP blocks.
 - `pnpm build`: typecheck and build. `pnpm typecheck`, `pnpm test` (vitest: unit tests and DOM tests on captured pages).
 - End-to-end (real github.com, `gh-tweaks/github-tweaks-testing`): see Testing.
+- `pnpm media`: remakes the README's GIFs in `docs/media` on real github.com (`e2e/media.ts`; really approves and merges a demo pull request; needs ffmpeg). Run it in the background like `pnpm e2e`, with `GHT_AUTHOR_TOKEN`.
 
 ## Layout
 
