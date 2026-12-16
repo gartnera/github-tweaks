@@ -13,6 +13,8 @@ export interface Settings {
   readonly approveMerge: boolean;
   /** Ask before Approve and merge sends anything. */
   readonly confirmMerge: boolean;
+  /** After a review or a merge from the review group, go to the pull request's main page (Conversation) rather than reloading the tab it was sent from. */
+  readonly returnToPull: boolean;
   /** Tweak: click "Load diff" on files GitHub collapsed for their size (not the ones it calls generated). */
   readonly expandLargeDiffs: boolean;
   /** Tweak: diff pages open with GitHub's "Hide whitespace" (`?w=1`), unless turned off there. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approve: true,
   approveMerge: true,
   confirmMerge: false,
+  returnToPull: false,
   expandLargeDiffs: true,
   hideWhitespace: false,
   categories: DEFAULT_CATEGORY_IDS,
@@ -88,6 +91,7 @@ export function normalizeSettings(raw: unknown): Settings {
     approve: bool('approve', DEFAULT_SETTINGS.approve),
     approveMerge: bool('approveMerge', DEFAULT_SETTINGS.approveMerge),
     confirmMerge: bool('confirmMerge', DEFAULT_SETTINGS.confirmMerge),
+    returnToPull: bool('returnToPull', DEFAULT_SETTINGS.returnToPull),
     expandLargeDiffs: bool('expandLargeDiffs', DEFAULT_SETTINGS.expandLargeDiffs),
     hideWhitespace: bool('hideWhitespace', DEFAULT_SETTINGS.hideWhitespace),
     categories: CATEGORY_IDS.filter((id) => categories.includes(id)),

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { hasReviewerSession } from './env.ts';
 import type { FixturePull } from './github.ts';
-import { AUTO_MERGE_BASE, QUEUE_BASE, QUEUE_HELD_BASE, authorLogin, autoMergeMethod, cleanUp, createFixturePull, enableAutoMergeAsAuthor, ensureAutoMergeBase, ensureQueueBases, mergeGroupHeads, pullState, queueState, reviews, setHoldCheck } from './github.ts';
+import { AUTO_MERGE_BASE, QUEUE_BASE, QUEUE_HELD_BASE, authorLogin, autoMergeMethod, cleanUp, createFixturePull, enableAutoMergeAsAuthor, ensureAutoMergeBase, ensureQueueBases, markReadyAsAuthor, mergeGroupHeads, pullState, queueState, reviews, setHoldCheck } from './github.ts';
 import { installUserscript, instantClick, waitForQuiet } from './userscript.ts';
 
 /**
@@ -106,10 +106,12 @@ test('Cmd/Ctrl-click on Approve approves at once', async ({ page }) => {
     const viewer = await openAsReviewer(page, pull);
     await expect(segment(page, 'approve')).toBeVisible();
     await waitForQuiet(page);
+    await page.evaluate(() => Object.assign(window, { ghtMarker: 1 }));
     await instantClick(page, segment(page, 'approve'));
     await expect.poll(() => approvedBy(pull, viewer), { timeout: 30_000 }).toBe(true);
-    await page.waitForLoadState('load');
-    await expect(segment(page, 'approve')).toHaveAttribute('data-current', '');
+    // No reload: the group reads GitHub's merge box again, GitHub shows the review itself.
+    await expect(segment(page, 'approve')).toHaveAttribute('data-current', '', { timeout: 15_000 });
+    expect(await page.evaluate(() => (window as unknown as { ghtMarker?: number }).ghtMarker), 'the page was reloaded').toBe(1);
     expect(await pullState(pull.number)).toEqual({ state: 'open', merged: false });
   } finally {
     await cleanUp(pull);
@@ -138,6 +140,58 @@ test('the rocket does nothing on a plain click, and approves and merges with Cmd
     await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
     expect(asked, 'asked for confirmation by default').toBe('');
     expect(await approvedBy(pull, viewer)).toBe(true);
+  } finally {
+    await cleanUp(pull);
+  }
+});
+
+test('on a draft, the rocket marks it ready for review, approves and merges', async ({ page }) => {
+  const pull = await createFixturePull('draft', 'main', true);
+  try {
+    await installUserscript(page);
+    const viewer = await openAsReviewer(page, pull);
+    const rocket = segment(page, 'merge');
+    await expect(rocket).toBeVisible();
+    await waitForQuiet(page);
+    await instantClick(page, rocket);
+    await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
+    expect(await approvedBy(pull, viewer)).toBe(true);
+  } finally {
+    await cleanUp(pull);
+  }
+});
+
+test('a draft marked ready after the page loaded: the rocket approves and merges', async ({ page }) => {
+  const pull = await createFixturePull('ready-later', 'main', true);
+  try {
+    await installUserscript(page);
+    const viewer = await openAsReviewer(page, pull);
+    const rocket = segment(page, 'merge');
+    await expect(rocket).toBeVisible();
+    await waitForQuiet(page);
+    await markReadyAsAuthor(pull.number);
+    await instantClick(page, rocket);
+    await expect.poll(async () => (await pullState(pull.number)).merged, { timeout: 60_000 }).toBe(true);
+    expect(await approvedBy(pull, viewer)).toBe(true);
+  } finally {
+    await cleanUp(pull);
+  }
+});
+
+test('with returnToPull, an approval from Files changed goes to the main page (in-app in the new UI)', async ({ page, prUi }) => {
+  const pull = await createFixturePull('return');
+  try {
+    await installUserscript(page, { returnToPull: true });
+    const viewer = await openAsReviewer(page, pull);
+    await page.goto('https://github.com' + pull.path + (prUi === 'classic' ? '/files' : '/changes'));
+    await expect(segment(page, 'approve')).toBeVisible();
+    await waitForQuiet(page);
+    await page.evaluate(() => Object.assign(window, { ghtMarker: 1 }));
+    await instantClick(page, segment(page, 'approve'));
+    await expect.poll(() => approvedBy(pull, viewer), { timeout: 30_000 }).toBe(true);
+    await page.waitForURL((url) => url.pathname === pull.path, { timeout: 15_000 });
+    // The new UI's tab link is an in-app navigation; the classic one loads the page (GitHub's choice, Dec 2026).
+    if (prUi !== 'classic') expect(await page.evaluate(() => (window as unknown as { ghtMarker?: number }).ghtMarker), 'GitHub own link was not used').toBe(1);
   } finally {
     await cleanUp(pull);
   }

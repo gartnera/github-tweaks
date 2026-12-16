@@ -22,6 +22,8 @@ export interface ReviewVerdict {
 export interface MergeBox {
   readonly open: boolean;
   readonly draft: boolean;
+  /** The viewer may take the draft out of draft ("Ready for review"). */
+  readonly canMarkReady: boolean;
   /** GitHub would merge it now with the method asked for. */
   readonly mergeable: boolean;
   /** Direct merge methods the viewer may use, the repository's default first. */
@@ -96,6 +98,11 @@ export function mergeRequest(pullPath: string, submission: MergeSubmission, nonc
   return { url: pullPath + '/page_data/merge', init: { method: 'POST', credentials: 'same-origin', headers: headers(nonce, true), body: JSON.stringify(body) } };
 }
 
+/** What GitHub's merge box sends to take a draft out of draft ("Ready for review"): nothing but the request. */
+export function readyRequest(pullPath: string, nonce: string): Request {
+  return { url: pullPath + '/page_data/mark_ready_for_review', init: { method: 'POST', credentials: 'same-origin', headers: headers(nonce, false) } };
+}
+
 /**
  * What GitHub's merge box sends for "Merge when ready" in a repository with a merge queue: `enable_auto_merge` with the
  * queue's grouped strategy. GitHub adds the pull request to the queue at once, or once its requirements are met; the
@@ -153,6 +160,7 @@ export function parseMergeBox(payload: unknown): MergeBox | null {
   return {
     open: pull.state === 'OPEN',
     draft: pull.isDraft === true,
+    canMarkReady: pull.viewerCanMarkReadyForReview === true,
     mergeable: mergeableNow(requirements.state, pull.mergeStateStatus),
     methods,
     commitTitle: stringOf(requirements.commitMessageHeadline),
@@ -229,6 +237,12 @@ export async function submitReview(pullPath: string, event: ReviewEvent, body: s
 /** Null when it went through, else GitHub's reason. */
 export function approve(pullPath: string, headSha: string): Promise<string | null> {
   return submitReview(pullPath, 'approve', '', headSha);
+}
+
+/** Null when the draft is now ready for review, else GitHub's reason. */
+export async function markReady(pullPath: string): Promise<string | null> {
+  const answer = await send(readyRequest(pullPath, fetchNonce()));
+  return answer.ok && queueWentThrough(answer.payload) ? null : errorText('mark the draft ready for review', answer.status, answer.payload);
 }
 
 /** Null when it merged, else GitHub's reason. */

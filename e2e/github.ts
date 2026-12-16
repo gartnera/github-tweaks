@@ -109,9 +109,9 @@ async function branchTip(branch: string): Promise<string> {
 
 /**
  * Opens a fresh pull request whose files all live under `fixtures/<label>-<stamp>/`, so fixtures never conflict. `base`
- * picks a base branch with other rules than main's (see `ensureAutoMergeBase`).
+ * picks a base branch with other rules than main's (see `ensureAutoMergeBase`); `draft` opens it as a draft.
  */
-export async function createFixturePull(label: string, baseBranch = 'main'): Promise<FixturePull> {
+export async function createFixturePull(label: string, baseBranch = 'main', draft = false): Promise<FixturePull> {
   const base = baseBranch === 'main' ? await ensureBase() : await branchTip(baseBranch);
   const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6);
   const dir = 'fixtures/' + label + '-' + stamp;
@@ -124,7 +124,7 @@ export async function createFixturePull(label: string, baseBranch = 'main'): Pro
   const commit = field<string>(await gh('POST', 'repos/' + TEST_REPO + '/git/commits', { message: 'Fixture ' + label + ' ' + stamp, tree, parents: [base] }), 'sha');
   const branch = 'fixture/' + label + '-' + stamp;
   await gh('POST', 'repos/' + TEST_REPO + '/git/refs', { ref: 'refs/heads/' + branch, sha: commit });
-  const pull = await gh('POST', 'repos/' + TEST_REPO + '/pulls', { title: 'Fixture: ' + label + ' ' + stamp, head: branch, base: baseBranch, body: 'Made by github-tweaks e2e (e2e/github.ts). Safe to close.' });
+  const pull = await gh('POST', 'repos/' + TEST_REPO + '/pulls', { title: 'Fixture: ' + label + ' ' + stamp, head: branch, base: baseBranch, draft, body: 'Made by github-tweaks e2e (e2e/github.ts). Safe to close.' });
   const number = field<number>(pull, 'number');
   return { number, path: '/' + TEST_REPO + '/pull/' + String(number), branch, headSha: commit, files };
 }
@@ -165,6 +165,12 @@ async function graphql(query: string, variables: Record<string, unknown>): Promi
 export async function enableAutoMergeAsAuthor(number: number): Promise<void> {
   const id = field<string>(await gh('GET', 'repos/' + TEST_REPO + '/pulls/' + String(number)), 'node_id');
   await graphql('mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: SQUASH }) { clientMutationId } }', { id });
+}
+
+/** Takes a draft out of draft as the author, as they would with GitHub's own button while the reviewer has the page open. */
+export async function markReadyAsAuthor(number: number): Promise<void> {
+  const id = field<string>(await gh('GET', 'repos/' + TEST_REPO + '/pulls/' + String(number)), 'node_id');
+  await graphql('mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }', { id });
 }
 
 /** The required check on the auto-merge base: the tests hold it pending, then let it pass. */

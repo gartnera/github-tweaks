@@ -2,7 +2,7 @@ import type { Settings } from '../core/settings';
 import { h, own } from '../ui/dom';
 import { ICON_CHECK, ICON_CHECK_SEND, ICON_COMMENT, ICON_GEAR, ICON_ROCKET, ICON_SPINNER, ICON_X, iconSpan } from '../ui/icons';
 import type { MergeBox, MergeMethod, ReviewEvent } from './api';
-import { METHOD_LABEL, enableAutoMerge, enqueue, fetchMergeBox, headSha, merge, submitReview } from './api';
+import { METHOD_LABEL, enableAutoMerge, enqueue, fetchMergeBox, headSha, markReady, merge, submitReview } from './api';
 import { authorLogin, viewerLogin } from './page';
 
 /**
@@ -18,6 +18,10 @@ const SEGMENTS: readonly Segment[] = ['approve', 'request changes', 'comment', '
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const INSTANT_KEY = MAC ? '⌘' : 'Ctrl';
 const MERGE_POLL_TRIES = 8;
+/** How often holding the instant key may read the merge box again. */
+const HOLD_BOX_MS = 3000;
+/** When the merge box is read again after a review or merge, by which time GitHub has counted it. */
+const FINISH_RELOAD_MS = 2500;
 const MERGE_POLL_MS = 1000;
 /** How often the merge box is read while GitHub has yet to answer a queue request: it can queue long before it answers. */
 const QUEUE_POLL_MS = 3000;
@@ -98,9 +102,11 @@ function viewerApproved(box: MergeBox | null): boolean {
 export function mergeBlocker(box: MergeBox | null, own: boolean): string | null {
   if (own) return 'You cannot approve your own pull request';
   if (box === null) return 'GitHub did not say whether this can be merged';
-  if (box.draft) return 'This pull request is a draft';
+  if (box.draft && !box.canMarkReady) return 'This pull request is a draft';
   if (box.stacked) return 'Stacked pull requests are not supported, use GitHub merge box';
   if (box.queued) return 'Already in the merge queue';
+  // A draft is marked ready for review first; what GitHub then allows is asked again.
+  if (box.draft) return null;
   // Auto-merge on (or set to join the queue once ready): an approval may still be what it waits on, so only one already given blocks.
   if (box.autoMerging && viewerApproved(box)) return box.canQueue ? 'Already set to join the merge queue when ready' : 'Auto-merge is already on';
   if (!box.canQueue && !box.autoMerging && box.methods.length === 0) return 'You cannot merge this pull request';
@@ -150,6 +156,7 @@ export function tooltip(segment: Segment, state: Pick<Mounted, 'box' | 'held'>, 
             : (approved ? 'Merge' : 'Approve and merge') + (method === undefined ? '' : ' (' + METHOD_SHORT[method] + ')');
       if (blocker !== null) return [what, 'Unavailable: ' + blocker];
       const first = state.held ? what + ' now' : 'Hold ' + key + ' and click to ' + what.charAt(0).toLowerCase() + what.slice(1);
+      if (state.box?.draft === true) return [first, 'Marks the draft ready for review first'];
       if (state.box?.canQueue === true) return [first];
       if (state.box?.autoMerging === true) return [first, 'Auto-merge is on: GitHub merges once requirements are met'];
       if (state.box?.canAutoMerge === true) return [first, 'Turns on auto-merge if GitHub will not merge yet'];
@@ -316,9 +323,35 @@ function openPanel(state: Mounted, kind: Segment, failure: string | null = null)
 
 // ---------------------------------------------------------------- actions
 
+/** Where the page goes once a review or merge went through: nowhere (null), or the pull request's main page when asked for and not there already. */
+export function afterAction(pullPath: string, here: string, returnToPull: boolean): string | null {
+  return returnToPull && here.replace(/\/+$/, '') !== pullPath ? pullPath : null;
+}
+
+/** GitHub's own link to the pull request's main page (its Overview / Conversation tab), whose click GitHub handles as an in-app navigation. */
+function pullLink(pullPath: string): HTMLAnchorElement | null {
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('a[href="' + pullPath + '"]')].filter((link) => link.closest('[data-ght-ui]') === null && link.getClientRects().length > 0);
+  return links.find((link) => link.matches('[data-telemetry-action="pull_requests.navigation.conversation"], .tabnav-tab')) ?? links[0] ?? null;
+}
+
+/**
+ * After a review or merge went through. No reload: GitHub pushes the new review, merge box and state to its open pull
+ * request pages itself (both UIs, Conversation and Files changed, checked Dec 2026), so only our own reading of the
+ * merge box is asked again, now and once GitHub has counted the change (which also takes the group away once merged).
+ * With `returnToPull`, GitHub's own tab link takes the reader to the main page, an in-app navigation with fresh data.
+ */
 function finish(state: Mounted, text: string): void {
   log(text, state.pullPath);
-  window.setTimeout(() => window.location.reload(), 400);
+  closePanel(state);
+  loadBox(state);
+  window.setTimeout(() => {
+    if (mounted === state) loadBox(state);
+  }, FINISH_RELOAD_MS);
+  const target = afterAction(state.pullPath, window.location.pathname, state.settings.returnToPull);
+  if (target === null) return;
+  const link = pullLink(target);
+  if (link === null) window.location.assign(target);
+  else link.click();
 }
 
 async function runReview(state: Mounted, event: ReviewEvent, body: string): Promise<void> {
@@ -359,9 +392,9 @@ async function waitQueued(pullPath: string, done: () => boolean): Promise<null> 
  * Approve, then GitHub's "Merge when ready": the queue waits for the checks and the approval itself, so there is no
  * waiting here for GitHub to count the approval, and the queue's settings choose the method.
  */
-async function approveAndQueue(state: Mounted, box: MergeBox): Promise<string | null> {
+async function approveAndQueue(state: Mounted, box: MergeBox, confirmed: boolean): Promise<string | null> {
   const approved = viewerApproved(box);
-  if (state.settings.confirmMerge) {
+  if (state.settings.confirmMerge && !confirmed) {
     const number = state.pullPath.split('/').pop() ?? '';
     if (!window.confirm((approved ? 'Add' : 'Approve and add') + ' #' + number + ' to the merge queue?')) return null;
   }
@@ -387,17 +420,46 @@ async function approveAndQueue(state: Mounted, box: MergeBox): Promise<string | 
   return null;
 }
 
+/** The merge box once GitHub no longer reports the pull request as a draft (it can lag a moment behind the request). */
+async function readyBox(pullPath: string): Promise<MergeBox | null> {
+  let box: MergeBox | null = null;
+  for (let attempt = 0; attempt < MERGE_POLL_TRIES; attempt += 1) {
+    box = await fetchMergeBox(pullPath, 'SQUASH');
+    if (box !== null && !box.draft) break;
+    await sleep(MERGE_POLL_MS);
+  }
+  return box;
+}
+
 async function approveAndMerge(state: Mounted): Promise<string | null> {
   let box = await fetchMergeBox(state.pullPath, 'SQUASH');
   const blocker = mergeBlocker(box, ownPull());
   if (box === null || blocker !== null) return blocker ?? 'GitHub did not answer.';
-  if (box.canQueue) return approveAndQueue(state, box);
+  // A draft cannot be merged: take it out of draft first (asking once for the whole run), then read the box again.
+  let confirmed = false;
+  if (box.draft) {
+    if (state.settings.confirmMerge) {
+      const number = state.pullPath.split('/').pop() ?? '';
+      if (!window.confirm('Mark draft #' + number + ' ready for review, then approve and merge?')) return null;
+      confirmed = true;
+    }
+    const failed = await markReady(state.pullPath);
+    if (failed !== null) {
+      // Marked ready meanwhile (GitHub's own "Ready for review" a moment ago, not yet in the box we read): go on if so.
+      const now = await fetchMergeBox(state.pullPath, 'SQUASH');
+      if (now === null || now.draft) return failed;
+    } else log('marked ready for review', state.pullPath);
+    box = await readyBox(state.pullPath);
+    const after = mergeBlocker(box, ownPull());
+    if (box === null || after !== null) return 'Marked ready for review, but ' + (after === null ? 'GitHub did not answer.' : after.charAt(0).toLowerCase() + after.slice(1) + '.');
+  }
+  if (box.canQueue) return approveAndQueue(state, box, confirmed);
   const method: MergeMethod = box.methods[0] ?? 'SQUASH';
   // GitHub writes a different commit for each method: ask again for the method that will be used.
   if (method !== 'SQUASH') box = (await fetchMergeBox(state.pullPath, method)) ?? box;
   const approved = viewerApproved(box);
 
-  if (state.settings.confirmMerge) {
+  if (state.settings.confirmMerge && !confirmed) {
     const number = state.pullPath.split('/').pop() ?? '';
     if (box.autoMerging) {
       if (!window.confirm('Approve #' + number + '?\n\nAuto-merge is on: GitHub merges it once requirements are met.')) return null;
@@ -535,11 +597,18 @@ function create(pullPath: string, settings: Settings): Mounted {
 
   // The instant key, read from every key event and from the pointer over the group (it may have gone down while another
   // window had focus); let go when the window loses focus.
+  // The merge box is read again as the key goes down (at most every few seconds), so 🚀 and its tooltip follow what was
+  // done on the page since (a draft marked ready with GitHub's own button, say).
+  let boxReadAt = 0;
   const read = (event: KeyboardEvent | MouseEvent): void => {
     const held = isInstantClick(event);
     if (held === state.held) return;
     state.held = held;
     render(state);
+    if (held && state.busy === null && Date.now() - boxReadAt > HOLD_BOX_MS) {
+      boxReadAt = Date.now();
+      loadBox(state);
+    }
   };
   window.addEventListener('keydown', read, { capture: true, signal: keys.signal });
   window.addEventListener('keyup', read, { capture: true, signal: keys.signal });

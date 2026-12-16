@@ -1,4 +1,4 @@
-import { autoMergeRequest, errorText, headFromCommitsPayload, mergeRequest, mergeWentThrough, parseMergeBox, queueRequest, queueWentThrough, submitReviewRequest } from './api';
+import { autoMergeRequest, errorText, headFromCommitsPayload, mergeRequest, mergeWentThrough, parseMergeBox, queueRequest, queueWentThrough, readyRequest, submitReviewRequest } from './api';
 
 const SHA = 'a'.repeat(40);
 
@@ -29,6 +29,16 @@ describe('autoMergeRequest', () => {
     const request = autoMergeRequest('/o/r/pull/7', { method: 'SQUASH', commitTitle: 'Title (#7)', commitMessage: 'Body', authorEmail: 'a@b.c' }, 'n1');
     expect(request.url).toBe('/o/r/pull/7/page_data/enable_auto_merge');
     expect(JSON.parse(String(request.init.body))).toEqual({ mergeMethod: 'SQUASH', commitTitle: 'Title (#7)', commitMessage: 'Body', authorEmail: 'a@b.c' });
+  });
+});
+
+describe('readyRequest', () => {
+  it('takes a draft out of draft as GitHub Ready for review does, with no body', () => {
+    const request = readyRequest('/o/r/pull/7', 'n1');
+    expect(request.url).toBe('/o/r/pull/7/page_data/mark_ready_for_review');
+    expect(request.init.method).toBe('POST');
+    expect(request.init.headers).toMatchObject({ 'X-Fetch-Nonce': 'n1' });
+    expect(request.init.body).toBeUndefined();
   });
 });
 
@@ -75,6 +85,7 @@ describe('parseMergeBox', () => {
     expect(parseMergeBox(payload)).toEqual({
       open: true,
       draft: false,
+      canMarkReady: false,
       mergeable: false,
       methods: ['SQUASH', 'MERGE'],
       commitTitle: 'Title (#1)',
@@ -103,6 +114,10 @@ describe('parseMergeBox', () => {
     expect(parseMergeBox(withQueue({}))).toMatchObject({ canQueue: true, queued: false, autoMerging: false, methods: [] });
     expect(parseMergeBox(withQueue({ isInMergeQueue: true }))).toMatchObject({ canQueue: false, queued: true });
     expect(parseMergeBox(withQueue({ autoMergeRequest: { mergeMethod: 'GROUP' } }))).toMatchObject({ canQueue: true, autoMerging: true });
+  });
+
+  it('reads a draft and whether the viewer may mark it ready', () => {
+    expect(parseMergeBox({ ...payload, pullRequest: { ...payload.pullRequest, isDraft: true, viewerCanMarkReadyForReview: true } })).toMatchObject({ draft: true, canMarkReady: true });
   });
 
   it('reads auto-merge: on offer until it is on', () => {

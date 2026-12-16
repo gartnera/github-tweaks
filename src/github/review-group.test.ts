@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import type { MergeBox } from './api';
-import { mergeBlocker, tooltip } from './review-group';
+import { afterAction, mergeBlocker, tooltip } from './review-group';
 
-const box: MergeBox = { open: true, draft: false, mergeable: false, methods: ['SQUASH'], commitTitle: '', commitMessage: '', authorEmail: null, stacked: false, canQueue: false, queued: false, autoMerging: false, canAutoMerge: false, verdicts: [], failedConditions: [] };
+const box: MergeBox = { open: true, draft: false, canMarkReady: false, mergeable: false, methods: ['SQUASH'], commitTitle: '', commitMessage: '', authorEmail: null, stacked: false, canQueue: false, queued: false, autoMerging: false, canAutoMerge: false, verdicts: [], failedConditions: [] };
 const queueBox: MergeBox = { ...box, methods: [], canQueue: true };
 
 describe('tooltip', () => {
@@ -10,6 +10,10 @@ describe('tooltip', () => {
     expect(tooltip('merge', { box, held: false }, null, '⌘')).toEqual(['Hold ⌘ and click to approve and merge (squash)']);
     expect(tooltip('merge', { box, held: true }, null, '⌘')).toEqual(['Approve and merge (squash) now']);
     expect(tooltip('merge', { box, held: false }, 'This pull request is a draft', 'Ctrl')).toEqual(['Approve and merge (squash)', 'Unavailable: This pull request is a draft']);
+  });
+
+  it('says a draft is marked ready for review first', () => {
+    expect(tooltip('merge', { box: { ...box, draft: true, canMarkReady: true }, held: true }, null, '⌘')).toEqual(['Approve and merge (squash) now', 'Marks the draft ready for review first']);
   });
 
   it('offers the merge queue where the repository has one, with no method of ours', () => {
@@ -30,7 +34,21 @@ describe('tooltip', () => {
   });
 });
 
+describe('afterAction', () => {
+  it('reloads, unless asked to go to the pull request main page from another of its tabs', () => {
+    expect(afterAction('/o/r/pull/1', '/o/r/pull/1/files', false)).toBeNull();
+    expect(afterAction('/o/r/pull/1', '/o/r/pull/1/files', true)).toBe('/o/r/pull/1');
+    expect(afterAction('/o/r/pull/1', '/o/r/pull/1/changes', true)).toBe('/o/r/pull/1');
+    expect(afterAction('/o/r/pull/1', '/o/r/pull/1', true)).toBeNull();
+    expect(afterAction('/o/r/pull/1', '/o/r/pull/1/', true)).toBeNull();
+  });
+});
+
 describe('mergeBlocker', () => {
+  it('lets a draft through when the viewer may mark it ready, whatever its merge options say until then', () => {
+    expect(mergeBlocker({ ...box, draft: true, canMarkReady: true, methods: [] }, false)).toBeNull();
+  });
+
   it('lets a merge queue through, but not twice', () => {
     expect(mergeBlocker(queueBox, false)).toBeNull();
     expect(mergeBlocker({ ...queueBox, canQueue: false, queued: true }, false)).toBe('Already in the merge queue');
@@ -45,6 +63,7 @@ describe('mergeBlocker', () => {
   it('refuses stacks, drafts, the author and a viewer with no way to merge', () => {
     expect(mergeBlocker({ ...queueBox, stacked: true }, false)).toBe('Stacked pull requests are not supported, use GitHub merge box');
     expect(mergeBlocker({ ...box, draft: true }, false)).toBe('This pull request is a draft');
+    expect(mergeBlocker({ ...box, draft: true, canMarkReady: true, stacked: true }, false)).toBe('Stacked pull requests are not supported, use GitHub merge box');
     expect(mergeBlocker(box, true)).toBe('You cannot approve your own pull request');
     expect(mergeBlocker({ ...box, methods: [] }, false)).toBe('You cannot merge this pull request');
     expect(mergeBlocker(box, false)).toBeNull();

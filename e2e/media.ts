@@ -613,7 +613,7 @@ const merge: Capture = async (browser) => {
       await page.waitForTimeout(1000);
     }
     log('#' + String(pull.number) + ' merged');
-    // GitHub shows the merge on its own; give it time, and the cursor back after a reload.
+    // GitHub shows the merge on its own (no reload); give it time.
     await page.getByText(/^Merged$/).first().waitFor({ timeout: 30_000 }).catch(() => log('no Merged badge seen'));
     await hand.restore();
     await page.waitForTimeout(2500);
