@@ -39,6 +39,28 @@ async function testsLast(page: Page): Promise<boolean> {
   });
 }
 
+/**
+ * Whether the test file's entry starts near the top of the viewport (unless the page cannot scroll that far) with its
+ * header in view: not under GitHub's sticky bars.
+ */
+async function fileHeaderAtTop(page: Page, path: string): Promise<boolean> {
+  return page.evaluate((target) => {
+    // By the exact path: a name can be part of another's (calc.test.ts, calc.test.ts.snap).
+    const pathOf = (el: Element): string | null =>
+      el.getAttribute('data-tagsearch-path') ??
+      el.querySelector('[data-tagsearch-path]')?.getAttribute('data-tagsearch-path') ??
+      el.querySelector('button[data-file-path]')?.getAttribute('data-file-path') ??
+      (el.querySelector('h3')?.textContent ?? '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').trim();
+    const entry = [...document.querySelectorAll<HTMLElement>('[data-ght-test]')].find((el) => pathOf(el) === target);
+    if (entry === undefined) return false;
+    const box = entry.getBoundingClientRect();
+    const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    if (box.top < 0 || (box.top > window.innerHeight / 3 && !atBottom)) return false;
+    const hit = document.elementFromPoint(box.left + Math.min(box.width / 2, 240), box.top + 4);
+    return hit !== null && entry.contains(hit);
+  }, path);
+}
+
 for (const tab of ['files', 'changes']) {
   test('puts test files in their own section on /' + tab + ', shown, and hides them on demand', async ({ page }) => {
     await installUserscript(page);
@@ -75,15 +97,13 @@ for (const tab of ['files', 'changes']) {
     const last = tests.at(-1) ?? '';
     await section.locator('[data-path="' + last + '"]').click();
     expect((await visibleTests(page)).visible).toBe(testCount());
-    await expect
-      .poll(() =>
-        page.evaluate((path) => {
-          const entry = [...document.querySelectorAll<HTMLElement>('[data-ght-test]')].find((el) => (el.textContent ?? '').includes(path.split('/').pop() ?? path));
-          const box = entry?.getBoundingClientRect();
-          return box !== undefined && box.top < window.innerHeight && box.bottom > 0;
-        }, last),
-      )
-      .toBe(true);
+    await expect.poll(() => fileHeaderAtTop(page, last)).toBe(true);
+    // From the top of the page, and from below the file, each one lands the same way.
+    for (const [path, from] of [[tests[0] ?? '', 0], [tests.at(-1) ?? '', 0], [tests[0] ?? '', 1e6]] as const) {
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), from);
+      await section.locator('[data-path="' + path + '"]').click();
+      await expect.poll(() => fileHeaderAtTop(page, path), { message: path + ' from ' + String(from) }).toBe(true);
+    }
   });
 }
 

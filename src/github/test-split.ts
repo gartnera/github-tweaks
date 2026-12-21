@@ -5,6 +5,7 @@ import { capitalize, filesPhrase, setAsidePlural } from '../core/words';
 import { CATEGORY_ICONS, ICON_EYE_CLOSED, iconSpan } from '../ui/icons';
 import type { DiffView, TreeFile } from './diff-view';
 import { ATTR_UI, ATTR_WRAP, readDiffView } from './diff-view';
+import { scrollToEntry } from './scroll-to';
 
 /**
  * Files of the switched-on categories (tests, and whatever else the reader turned on; "test" below stands for any of
@@ -116,20 +117,26 @@ function treeItemSelected(item: HTMLElement): boolean {
   return item.getAttribute('aria-selected') === 'true' || item.getAttribute('aria-current') !== null || item.classList.contains('ActionList-item--navActive');
 }
 
-/** Opens a test file the way GitHub's tree would: shows the tests if hidden, then clicks GitHub's own (hidden) item. */
+/**
+ * Opens a test file the way GitHub's tree would: shows the tests if hidden, then clicks GitHub's own (hidden) item, so
+ * GitHub marks it current and sets the hash. The scroll is ours (`scrollToEntry`): GitHub's is not reliable here.
+ */
 function openTestFile(path: string): void {
   if (testsHidden()) {
     hiddenOn = null;
     rerun();
   }
   const view = readDiffView();
-  const original = view?.tree.find((file) => file.path === path)?.element ?? null;
+  if (view === null) return;
+  const original = view.tree.find((file) => file.path === path)?.element ?? null;
   const target = original?.querySelector<HTMLElement>(':scope > a, :scope > .PRIVATE_TreeView-item-container, :scope > div') ?? original;
-  if (target !== null) {
-    target.click();
-    return;
-  }
-  view?.entries.find((entry) => entry.path === path)?.root.scrollIntoView({ block: 'start' });
+  target?.click();
+  // Read again whenever the entry is not on the page: GitHub's click may redraw the list, or load the file only now.
+  scrollToEntry(() => {
+    const fresh = readDiffView();
+    const entry = fresh?.entries.find((candidate) => candidate.path === path);
+    return fresh === null || entry === undefined ? null : { entry: entry.root, list: fresh.container };
+  });
 }
 
 interface TestDir {
