@@ -107,6 +107,37 @@ for (const tab of ['files', 'changes']) {
   });
 }
 
+/** The tree's rows for files that are not set aside, in GitHub's React tree and its classic one (whose directories differ only by type). */
+const TREE_FILES = 'ul[role="tree"][aria-label="File Tree"] li[role="treeitem"]:not([aria-expanded], [data-tree-entry-type="directory"])';
+
+for (const target of ['files', 'changes', 'commit']) {
+  test('opening files from the tree adds no history on ' + target, async ({ page }) => {
+    await installUserscript(page);
+    const before = 'https://github.com/' + TEST_REPO;
+    await page.goto(before);
+    await page.goto(target === 'commit' ? before + '/commit/' + pull.headSha : 'https://github.com' + pull.path + '/' + target);
+    await waitForSplit(page);
+    test.skip(!(await page.locator('.ght-tree-tests').isVisible()), 'no file tree shown');
+    await waitForQuiet(page);
+    const length = await page.evaluate(() => history.length);
+    const files = page.locator(TREE_FILES).locator('visible=true');
+    const tests = page.locator('.ght-tree-tests [data-path]');
+    const hashes = new Set<string>();
+    for (const row of [files.nth(0), files.nth(1), tests.nth(0), tests.nth(1)]) {
+      const last = new URL(page.url()).hash;
+      await row.locator('a, .PRIVATE_TreeView-item-container').first().click();
+      await expect.poll(() => new URL(page.url()).hash).not.toBe(last);
+      await page.waitForTimeout(500);
+      hashes.add(new URL(page.url()).hash);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    }
+    expect(hashes.size).toBe(4);
+    // Back leaves the diff at once.
+    await page.goBack();
+    expect(page.url()).toBe(before);
+  });
+}
+
 test('splits a commit page', async ({ page }) => {
   await installUserscript(page);
   await page.goto('https://github.com/' + TEST_REPO + '/commit/' + pull.headSha);

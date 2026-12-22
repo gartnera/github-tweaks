@@ -19,6 +19,8 @@ export interface Settings {
   readonly expandLargeDiffs: boolean;
   /** Tweak: diff pages open with GitHub's "Hide whitespace" (`?w=1`), unless turned off there. */
   readonly hideWhitespace: boolean;
+  /** Tweak: opening a file from the file tree replaces the page's history entry instead of adding one. */
+  readonly treeHistory: boolean;
   /** Categories of files to set aside, in matching order. */
   readonly categories: readonly CategoryId[];
   /** Built-in pattern groups that are switched off (`tests/e2e`). */
@@ -44,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   returnToPull: false,
   expandLargeDiffs: true,
   hideWhitespace: false,
+  treeHistory: true,
   categories: DEFAULT_CATEGORY_IDS,
   disabledGroups: [],
   extraPatterns: {},
@@ -94,6 +97,7 @@ export function normalizeSettings(raw: unknown): Settings {
     returnToPull: bool('returnToPull', DEFAULT_SETTINGS.returnToPull),
     expandLargeDiffs: bool('expandLargeDiffs', DEFAULT_SETTINGS.expandLargeDiffs),
     hideWhitespace: bool('hideWhitespace', DEFAULT_SETTINGS.hideWhitespace),
+    treeHistory: bool('treeHistory', DEFAULT_SETTINGS.treeHistory),
     categories: CATEGORY_IDS.filter((id) => categories.includes(id)),
     disabledGroups: GROUP_KEYS.filter((key) => groups.includes(key)),
     extraPatterns: readExtraPatterns(raw.extraPatterns),

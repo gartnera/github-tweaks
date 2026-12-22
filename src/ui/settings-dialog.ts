@@ -49,6 +49,7 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
       returnToPull: flag('returnToPull'),
       expandLargeDiffs: flag('expandLargeDiffs'),
       hideWhitespace: flag('hideWhitespace'),
+      treeHistory: flag('treeHistory'),
       categories: CATEGORIES.filter((category) => flag('cat:' + category.id)).map((category) => category.id),
       disabledGroups: GROUP_KEYS.filter((key) => !flag('group:' + key)),
       extraPatterns: Object.fromEntries(
@@ -85,6 +86,7 @@ export function openSettings(current: Settings, repo: string | null, onSave: (ne
       checkbox('returnToPull', 'After a review or merge from the review buttons, go to the pull request\'s main page (Conversation)', current.returnToPull),
       checkbox('expandLargeDiffs', 'Load large diffs GitHub collapses', current.expandLargeDiffs),
       checkbox('hideWhitespace', 'Hide whitespace changes on diff pages (?w=1, unless turned off there)', current.hideWhitespace),
+      checkbox('treeHistory', 'Opening files from the file tree adds no browser history (Back leaves the diff)', current.treeHistory),
     ]),
     h('fieldset', {}, [
       h('legend', {}, ['Hidden files']),

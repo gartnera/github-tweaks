@@ -10,6 +10,7 @@ import { applyHeaderCounts, onHeaderCountsData } from './github/header-counts';
 import { expandLargeDiffs } from './github/large-diffs';
 import { isDiffPage, pullPathOf, repoOf } from './github/page';
 import { applyTestSplit, onTestSplitToggle } from './github/test-split';
+import { watchTreeHistory } from './github/tree-history';
 import { Whitespace, normalizeOptOuts } from './github/whitespace';
 import { openSettings } from './ui/settings-dialog';
 
@@ -78,6 +79,7 @@ document.addEventListener('turbo:load', schedule);
 // The review group waits for the page to finish loading (React hydration), which may come with no DOM change.
 window.addEventListener('load', schedule);
 window.addEventListener('popstate', schedule);
+watchTreeHistory(() => settings.treeHistory && isDiffPage(window.location.pathname) && repoAllowed(settings, repoOf(window.location.pathname)));
 onOpenSettings(showSettings);
 onTestSplitToggle(run);
 onHeaderCountsData(schedule);
